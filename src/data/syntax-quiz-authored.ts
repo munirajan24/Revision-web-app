@@ -1,6 +1,6 @@
 import type { Lang, SyntaxMcq, SyntaxOption, SyntaxQuestion } from './syntax-quiz-types';
 
-function option(
+export function option(
   id: SyntaxOption['id'],
   text: string,
   role: SyntaxOption['role'],
@@ -11,7 +11,7 @@ function option(
   return { id, text, isCode, role, ...(validIn ? { validIn } : {}), why };
 }
 
-function outcome(
+export function outcome(
   id: SyntaxOption['id'],
   text: string,
   role: SyntaxOption['role'],
@@ -20,14 +20,14 @@ function outcome(
   return option(id, text, role, why, undefined, false);
 }
 
-function rowPair(...rowIndexes: number[]): SyntaxQuestion['referenceRows'] {
+export function rowPair(...rowIndexes: number[]): SyntaxQuestion['referenceRows'] {
   return rowIndexes.flatMap((rowIndex) => [
     { language: 'kotlin' as const, rowIndex },
     { language: 'java' as const, rowIndex },
   ]);
 }
 
-function mcq(
+export function mcq(
   topicId: string,
   conceptId: string,
   asked: Lang,
@@ -43,7 +43,7 @@ function mcq(
   };
 }
 
-export const authoredSyntaxQuestions: SyntaxQuestion[] = [
+export const coreSyntaxQuestions: SyntaxQuestion[] = [
   mcq('data-access', 'length-and-size', 'kotlin', 1, {
     type: 'predict',
     difficulty: 'easy',
@@ -472,6 +472,21 @@ export const authoredSyntaxQuestions: SyntaxQuestion[] = [
     remember: 'Kotlin `map[key]` reads and may return null; assignment is a separate operation.',
     referenceRows: rowPair(0),
   }),
+  mcq('collections', 'map-lookup', 'kotlin', 5, {
+    type: 'chooseTool',
+    difficulty: 'medium',
+    stem: 'Kotlin: choose the most idiomatic update to mutable map scores at key "Ada".',
+    options: [
+      option('a', 'scores["Ada"] = 98', 'correct', 'Bracket assignment updates the value for this key.', ['kotlin']),
+      option('b', 'scores.put("Ada", 98)', 'otherLanguageTwin', 'Java Map uses put; Kotlin can call it but assignment is idiomatic.', ['kotlin', 'java']),
+      option('c', 'scores.containsKey("Ada")', 'semanticTrap', 'This checks membership without updating the value.', []),
+      option('d', 'scores["Ada"] == 98', 'nearMiss', 'This compares values instead of assigning one.', []),
+    ],
+    correctOptionId: 'a',
+    style: 'idiomatic',
+    remember: 'Kotlin map[key] reads; map[key] = value updates a mutable map.',
+    referenceRows: rowPair(1),
+  }),
 
   mcq('collections', 'transform-collections', 'java', 1, {
     type: 'predict',
@@ -701,7 +716,7 @@ export const authoredSyntaxQuestions: SyntaxQuestion[] = [
     ],
     correctOptionId: 'c',
     remember: 'Kotlin has firstOrNull; Java Stream uses filter(...).findFirst().',
-    referenceRows: rowPair(1),
+    referenceRows: rowPair(0, 1),
   }),
   mcq('collections', 'list-search', 'kotlin', 4, {
     type: 'translate',
@@ -719,6 +734,21 @@ export const authoredSyntaxQuestions: SyntaxQuestion[] = [
     remember: 'Kotlin firstOrNull is safe when no match exists; Java findFirst returns Optional.',
     referenceRows: rowPair(1),
   }),
+  mcq('collections', 'list-search', 'kotlin', 5, {
+    type: 'predict',
+    difficulty: 'easy',
+    stem: 'What index does indexOf return for Ada?',
+    snippet: { language: 'kotlin', code: 'val names = listOf("Lin", "Ada", "Amy")\nprintln(names.indexOf("Ada"))' },
+    options: [
+      outcome('a', '1', 'correct', 'List indexes are zero-based, so Ada is at index 1.'),
+      outcome('b', '2', 'semanticTrap', 'The index starts at zero; Ada is the second item.'),
+      outcome('c', '-1', 'nearMiss', 'indexOf returns -1 only when the value is absent.'),
+      outcome('d', 'Compile error: use indexOf()', 'otherLanguageTwin', 'Kotlin List provides indexOf(value).'),
+    ],
+    correctOptionId: 'a',
+    remember: 'indexOf returns a zero-based position, or -1 when no item matches.',
+    referenceRows: rowPair(2),
+  }),
 
   mcq('collections', 'list-modify', 'java', 1, {
     type: 'predict',
@@ -734,7 +764,7 @@ export const authoredSyntaxQuestions: SyntaxQuestion[] = [
     correctOptionId: 'a',
     trap: true,
     remember: 'Java List<Integer>.remove(1) chooses the index overload for an int literal.',
-    referenceRows: rowPair(2, 3),
+    referenceRows: rowPair(0, 2, 3),
   }),
   mcq('collections', 'list-modify', 'kotlin', 2, {
     type: 'chooseTool',
@@ -795,7 +825,7 @@ export const authoredSyntaxQuestions: SyntaxQuestion[] = [
     ],
     correctOptionId: 'a',
     remember: 'Kotlin sorted() returns a new list; Java List.sort mutates its receiver.',
-    referenceRows: rowPair(2),
+    referenceRows: rowPair(0, 2),
   }),
   mcq('collections', 'list-operations', 'java', 2, {
     type: 'chooseTool',
@@ -962,7 +992,7 @@ export const authoredSyntaxQuestions: SyntaxQuestion[] = [
     correctOptionId: 'a',
     trap: true,
     remember: 'Kotlin `value in set` maps to Java `set.contains(value)`.',
-    referenceRows: rowPair(0),
+    referenceRows: rowPair(0, 1, 2),
   }),
 
   mcq('collections', 'set-algebra', 'java', 1, {
@@ -1024,7 +1054,7 @@ export const authoredSyntaxQuestions: SyntaxQuestion[] = [
     correctOptionId: 'a',
     trap: true,
     remember: 'Kotlin intersect is non-mutating; Java retainAll mutates its receiver.',
-    referenceRows: rowPair(1),
+    referenceRows: rowPair(1, 2),
   }),
 
   mcq('collections', 'map-creation', 'kotlin', 1, {
@@ -1102,7 +1132,7 @@ export const authoredSyntaxQuestions: SyntaxQuestion[] = [
     ],
     correctOptionId: 'a',
     remember: 'Java getOrDefault gives an explicit fallback; plain get may return null.',
-    referenceRows: rowPair(1),
+    referenceRows: rowPair(0, 1, 2),
   }),
   mcq('collections', 'map-operations', 'kotlin', 2, {
     type: 'chooseTool',
@@ -1393,6 +1423,6 @@ export const authoredSyntaxQuestions: SyntaxQuestion[] = [
     trap: true,
     style: 'idiomatic',
     remember: 'Use Kotlin isNotEmpty() for the positive form of a collection check.',
-    referenceRows: rowPair(1),
+    referenceRows: rowPair(1, 2),
   }),
 ];

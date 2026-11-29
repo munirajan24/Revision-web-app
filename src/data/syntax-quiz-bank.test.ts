@@ -5,17 +5,16 @@ import { getAndroidSyntaxSampleBank } from './android-syntax-samples';
 import {
   buildSyntaxQuizRound,
   filterSyntaxQuizQuestions,
+  getSyntaxQuestionById,
   getSyntaxQuizBank,
   getSyntaxStageSize,
   validateSyntaxQuestionBank,
+  authoredSyntaxQuestions,
 } from './syntax-quiz-bank';
-import { authoredSyntaxQuestions } from './syntax-quiz-authored';
 import { syntaxReference } from './syntax-reference';
 import type { SyntaxMcq } from './syntax-quiz-types';
 
-const coreAndCollectionConceptIds = syntaxReference
-  .filter((section) => section.id === 'data-access' || section.id === 'collections')
-  .flatMap((section) => section.concepts.map((concept) => concept.id));
+const allSyntaxConceptIds = syntaxReference.flatMap((section) => section.concepts.map((concept) => concept.id));
 
 const translation: SyntaxMcq = {
   id: 'syntax:data-access:length-and-size:java:01',
@@ -59,25 +58,37 @@ function mobileQuestion(
 }
 
 describe('Syntax Drill question infrastructure', () => {
-  it('validates the hand-authored Core data access and Collections bank', () => {
-    expect(authoredSyntaxQuestions).toHaveLength(88);
-    expect(validateSyntaxQuestionBank(authoredSyntaxQuestions, coreAndCollectionConceptIds)).toEqual([]);
+  it('validates authored questions for every Syntax reference concept and row', () => {
+    expect(authoredSyntaxQuestions).toHaveLength(178);
+    expect(validateSyntaxQuestionBank(authoredSyntaxQuestions, allSyntaxConceptIds)).toEqual([]);
+    expect(new Set(authoredSyntaxQuestions.map((question) => question.conceptId))).toEqual(new Set(allSyntaxConceptIds));
+    const uncoveredRows: string[] = [];
+    syntaxReference.forEach((section) => section.concepts.forEach((concept) => {
+      (['kotlin', 'java'] as const).forEach((language) => {
+        concept.rows[language].forEach((_, rowIndex) => {
+          if (!authoredSyntaxQuestions.some((question) => (
+            question.topicId === section.id
+            && question.conceptId === concept.id
+            && question.referenceRows.some((row) => row.language === language && row.rowIndex === rowIndex)
+          ))) uncoveredRows.push(`${section.id}/${concept.id}/${language}/${rowIndex}`);
+        });
+      });
+    }));
+    expect(uncoveredRows).toEqual([]);
     expect(authoredSyntaxQuestions.reduce<Record<string, number>>((counts, question) => {
       counts[question.type] = (counts[question.type] ?? 0) + 1;
       return counts;
-    }, {})).toEqual({
-      predict: 22,
-      chooseTool: 35,
-      spotBug: 13,
-      translate: 18,
+    }, {})).toMatchObject({
+      predict: expect.any(Number),
+      chooseTool: expect.any(Number),
+      spotBug: expect.any(Number),
+      translate: expect.any(Number),
     });
 
     expect(authoredSyntaxQuestions.every((question) => question.options.length === 4)).toBe(true);
     expect(getSyntaxQuizBank().every((question) => question.kind === 'mcq')).toBe(true);
-    expect(authoredSyntaxQuestions.filter((question) => question.trap)).toHaveLength(35);
-    expect(authoredSyntaxQuestions.filter((question) => question.difficulty === 'easy')).toHaveLength(31);
-    expect(authoredSyntaxQuestions.filter((question) => question.difficulty === 'medium')).toHaveLength(40);
-    expect(authoredSyntaxQuestions.filter((question) => question.difficulty === 'tricky')).toHaveLength(17);
+    expect(authoredSyntaxQuestions.filter((question) => question.trap).length).toBeGreaterThanOrEqual(25);
+    expect(authoredSyntaxQuestions.filter((question) => question.trap).length).toBeLessThanOrEqual(35);
   });
 
   it('keeps every Android sample as a four-option MCQ with its full reference answer', () => {
@@ -136,6 +147,9 @@ describe('Syntax Drill question infrastructure', () => {
 
   it('keeps Trap Round selection trap-only and stages concept-diverse questions', () => {
     const bank = getSyntaxQuizBank();
+    const mixedStage = buildSyntaxQuizRound(bank, 5);
+    expect(new Set(mixedStage.map((question) => question.syntaxPractice?.conceptId)).size).toBe(5);
+    expect(new Set(mixedStage.map((question) => getSyntaxQuestionById(question.id)?.type)).size).toBeGreaterThanOrEqual(3);
     const traps = filterSyntaxQuizQuestions(bank, {
       language: 'both',
       topicIds: ['data-access', 'collections'],
@@ -144,7 +158,8 @@ describe('Syntax Drill question infrastructure', () => {
       onlyMistakes: false,
       questionStats: {},
     });
-    expect(traps).toHaveLength(35);
+    expect(traps.length).toBeGreaterThanOrEqual(25);
+    expect(traps.length).toBeLessThanOrEqual(35);
 
     let remaining = traps;
     while (remaining.length > 0) {

@@ -1913,6 +1913,9 @@ body[data-theme='light'] .solution-chip.active {
 .mobile-interview-question-stats span { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 0.75rem; }
 .mobile-interview-question-stats strong { color: var(--text); font-size: 0.82rem; font-variant-numeric: tabular-nums; }
 .mobile-interview-question-stats .mobile-interview-text-button { flex: 0 0 auto; padding: 4px 0 4px 8px; color: var(--muted); font-size: 0.7rem; }
+.mobile-interview-question-stats .mobile-syntax-importance-rating { gap: 7px; color: var(--text); }
+.mobile-syntax-importance-rating > span { gap: 1px; }
+.mobile-syntax-importance-rating button { min-width: 25px; min-height: 28px; padding: 0 2px; border: 0; background: transparent; color: var(--warning); font-size: 1rem; line-height: 1; }
 .mobile-interview-question-timer { display: grid; gap: 7px; margin: 12px 0 2px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--warning) 30%, var(--border)); border-radius: 11px; background: color-mix(in srgb, var(--warning) 5%, var(--card)); color: var(--warning); }
 .mobile-interview-question-timer > div:first-child { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.76rem; }
 .mobile-interview-question-timer strong { color: var(--text); font-size: 1rem; font-variant-numeric: tabular-nums; }

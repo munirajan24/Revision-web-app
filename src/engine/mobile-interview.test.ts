@@ -32,6 +32,7 @@ import {
   saveMobileInterviewBackup,
   saveMobileInterviewSchedules,
   saveMobileInterviewSession,
+  setMobileInterviewQuestionImportanceRating,
   type MobileInterviewPrompt,
   type MobileInterviewSchedule,
 } from './mobile-interview';
@@ -185,6 +186,19 @@ describe('mobile interview question statistics', () => {
 
     expect(storage.getItem(MOBILE_INTERVIEW_QUESTION_STATS_STORAGE_KEY)).toBeNull();
     expect(loadMobileInterviewQuestionStats(storage)).toEqual({});
+  });
+
+  it('persists five-star importance ratings without changing attendance counters', () => {
+    const storage = memoryStorage();
+
+    setMobileInterviewQuestionImportanceRating(storage, 'syntax-question', 4);
+
+    expect(loadMobileInterviewQuestionStats(storage)).toEqual({
+      'syntax-question': { attended: 0, correct: 0, wrong: 0, skipped: 0, importanceRating: 4 },
+    });
+    expect(() => setMobileInterviewQuestionImportanceRating(storage, 'syntax-question', 6)).toThrow(RangeError);
+    setMobileInterviewQuestionImportanceRating(storage, 'syntax-question', 0);
+    expect(loadMobileInterviewQuestionStats(storage)['syntax-question'].importanceRating).toBe(0);
   });
 
   it('discards the previous open-question counts that were recorded merely by viewing questions', () => {
@@ -619,6 +633,7 @@ describe('mobile interview sessions', () => {
     recordMobileInterviewQuestionAttendance(source, 'session-1', 'question-1');
     recordMobileInterviewQuestionAnswerResult(source, 'session-1', 'question-1', 'incorrect');
     recordMobileInterviewQuestionSkipped(source, 'session-2', 'question-1');
+    setMobileInterviewQuestionImportanceRating(source, 'question-1', 5);
     const backup = loadMobileInterviewBackup(source);
     const destination = memoryStorage();
     destination.setItem(LEARN_PROGRESS_STORAGE_KEY, JSON.stringify({
@@ -631,7 +646,7 @@ describe('mobile interview sessions', () => {
     expect(loadMobileInterviewBackup(destination).questionStats).toEqual(backup.questionStats);
     expect(loadMobileInterviewBackup(destination).learnProgress).toEqual({ version: 1, tracks: [] });
     expect(loadMobileInterviewQuestionStats(destination)).toEqual({
-      'question-1': { attended: 1, correct: 0, wrong: 1, skipped: 1 },
+      'question-1': { attended: 1, correct: 0, wrong: 1, skipped: 1, importanceRating: 5 },
     });
     expect(parseMobileInterviewBackup(backup)).toEqual(backup);
     expect(parseMobileInterviewBackup({ ...backup, learnProgress: { version: 2, tracks: [] } })).toBeUndefined();
@@ -642,6 +657,8 @@ describe('mobile interview sessions', () => {
     recordMobileInterviewQuestionAttendance(firstDevice, 'shared-session', 'question-1');
     recordMobileInterviewQuestionAnswerResult(firstDevice, 'shared-session', 'question-1', 'incorrect');
     recordMobileInterviewQuestionSkipped(firstDevice, 'shared-session', 'question-2');
+    setMobileInterviewQuestionImportanceRating(firstDevice, 'question-1', 2);
+    setMobileInterviewQuestionImportanceRating(firstDevice, 'question-2', 3);
 
     const secondDevice = memoryStorage();
     recordMobileInterviewQuestionAttendance(secondDevice, 'shared-session', 'question-1');
@@ -649,6 +666,7 @@ describe('mobile interview sessions', () => {
     recordMobileInterviewQuestionSkipped(secondDevice, 'shared-session', 'question-2');
     recordMobileInterviewQuestionAttendance(secondDevice, 'shared-session', 'question-2');
     recordMobileInterviewQuestionAttendance(secondDevice, 'other-session', 'question-3');
+    setMobileInterviewQuestionImportanceRating(secondDevice, 'question-1', 4);
 
     const merged = mergeMobileInterviewBackups(
       loadMobileInterviewBackup(firstDevice),
@@ -658,8 +676,8 @@ describe('mobile interview sessions', () => {
     saveMobileInterviewBackup(restored, merged);
 
     expect(loadMobileInterviewQuestionStats(restored)).toEqual({
-      'question-1': { attended: 1, correct: 1, wrong: 0, skipped: 0 },
-      'question-2': { attended: 1, correct: 0, wrong: 0, skipped: 0 },
+      'question-1': { attended: 1, correct: 1, wrong: 0, skipped: 0, importanceRating: 4 },
+      'question-2': { attended: 1, correct: 0, wrong: 0, skipped: 0, importanceRating: 3 },
       'question-3': { attended: 1, correct: 0, wrong: 0, skipped: 0 },
     });
   });

@@ -136,6 +136,7 @@ export interface MobileInterviewQuestionStats {
   correct: number;
   wrong: number;
   skipped: number;
+  importanceRating?: number;
 }
 
 export interface MobileInterviewQuestionStatsBackup {
@@ -172,6 +173,7 @@ function readStoredMobileInterviewQuestionStats(
           correct: value.correct,
           wrong: value.wrong,
           skipped: value.skipped,
+          ...(isImportanceRating(value.importanceRating) ? { importanceRating: value.importanceRating } : {}),
         };
       }
     });
@@ -223,12 +225,14 @@ function readQuestionStatsRecord(value: Record<string, unknown>): Record<string,
       || !isNonNegativeInteger(stats.attended)
       || !isNonNegativeInteger(stats.correct)
       || !isNonNegativeInteger(stats.wrong)
-      || !isNonNegativeInteger(stats.skipped)) return undefined;
+      || !isNonNegativeInteger(stats.skipped)
+      || stats.importanceRating !== undefined && !isImportanceRating(stats.importanceRating)) return undefined;
     questions[id] = {
       attended: stats.attended,
       correct: stats.correct,
       wrong: stats.wrong,
       skipped: stats.skipped,
+      ...(isImportanceRating(stats.importanceRating) ? { importanceRating: stats.importanceRating } : {}),
     };
   }
   return questions;
@@ -236,6 +240,10 @@ function readQuestionStatsRecord(value: Record<string, unknown>): Record<string,
 
 function isNonNegativeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+function isImportanceRating(value: unknown): value is number {
+  return isNonNegativeInteger(value) && value <= 5;
 }
 
 function isNonEmptyString(value: unknown): value is string {
@@ -253,6 +261,21 @@ export function loadMobileInterviewQuestionStats(
   storage: Pick<Storage, 'getItem'>,
 ): Record<string, MobileInterviewQuestionStats> {
   return readStoredMobileInterviewQuestionStats(storage).questions;
+}
+
+export function setMobileInterviewQuestionImportanceRating(
+  storage: Pick<Storage, 'getItem' | 'setItem'>,
+  promptId: string,
+  rating: number,
+): Record<string, MobileInterviewQuestionStats> {
+  if (!isImportanceRating(rating)) {
+    throw new RangeError('Importance rating must be an integer from 0 to 5.');
+  }
+  const stored = readStoredMobileInterviewQuestionStats(storage);
+  const current = stored.questions[promptId] ?? { attended: 0, correct: 0, wrong: 0, skipped: 0 };
+  stored.questions[promptId] = { ...current, importanceRating: rating };
+  saveMobileInterviewQuestionStats(storage, stored);
+  return stored.questions;
 }
 
 export function recordMobileInterviewQuestionAttendance(
@@ -885,6 +908,9 @@ function mergeMobileInterviewQuestionStats(
         currentStats.skipped - currentEventStats.skipped,
         incomingStats.skipped - incomingEventStats.skipped,
       ),
+      ...((incomingStats.importanceRating ?? currentStats.importanceRating) !== undefined
+        ? { importanceRating: incomingStats.importanceRating ?? currentStats.importanceRating }
+        : {}),
     };
   });
 

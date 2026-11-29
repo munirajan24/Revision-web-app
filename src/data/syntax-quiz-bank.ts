@@ -1,5 +1,6 @@
 import { buildSyntaxAnswerCard } from './syntax-quiz-answer-card';
-import { authoredSyntaxQuestions } from './syntax-quiz-authored';
+import { coreSyntaxQuestions } from './syntax-quiz-authored';
+import { additionalSyntaxQuestions } from './syntax-quiz-additional-authored';
 import { normalizeSyntaxAnswer } from './syntax-quiz-normalize';
 import { getSyntaxReturnType, syntaxReference, type SyntaxReferenceLanguage } from './syntax-reference';
 import type { MobileBankQuestion } from './mobile-interview-bank';
@@ -8,6 +9,11 @@ import type { Lang, SyntaxQuestion, SyntaxQuestionType } from './syntax-quiz-typ
 
 const syntaxSetId = 'syntax-drill';
 const syntaxSetTitle = 'Syntax Drill';
+
+export const authoredSyntaxQuestions: SyntaxQuestion[] = [
+  ...coreSyntaxQuestions,
+  ...additionalSyntaxQuestions,
+];
 
 export const syntaxGroupMnemonics: Record<string, Record<SyntaxReferenceLanguage, string>> = {
   'data-access': {

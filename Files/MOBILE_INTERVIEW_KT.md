@@ -19,7 +19,7 @@ This snapshot describes behavior that is present in the code and covered by the 
 | Convert source questions and generated coding problems into Mobile Interview sets | [`src/data/mobile-interview-bank.ts`](../src/data/mobile-interview-bank.ts) |
 | Generated coding problem catalog, examples, contracts, and Kotlin/Java solutions | [`src/data/roadmap.ts`](../src/data/roadmap.ts) |
 | Kotlin/Java syntax tables, examples, notes, and return types | [`src/data/syntax-reference.ts`](../src/data/syntax-reference.ts) |
-| Stable-ID Syntax Drill question generation, filtering, and staged rounds | [`src/data/syntax-quiz-bank.ts`](../src/data/syntax-quiz-bank.ts) |
+| Stable-ID Syntax Drill questions, filtering, and staged rounds | [`src/data/syntax-quiz-bank.ts`](../src/data/syntax-quiz-bank.ts), [`syntax-quiz-authored.ts`](../src/data/syntax-quiz-authored.ts), [`syntax-quiz-additional-authored.ts`](../src/data/syntax-quiz-additional-authored.ts) |
 | Android sample prompts, reference code, and key-part checklists | [`src/data/android-syntax-samples.ts`](../src/data/android-syntax-samples.ts) |
 | Session, timer, history, schedule, backup, Q&A formatting, and statistics rules | [`src/engine/mobile-interview.ts`](../src/engine/mobile-interview.ts) |
 | Learn & Q&A stage chunking, learned flags, progress validation and merge | [`src/engine/learn-track.ts`](../src/engine/learn-track.ts) |
@@ -95,7 +95,7 @@ Kotlin and Java source prompts are paired by their position within the filtered 
 
 ### D. Syntax Drill and Android samples
 
-The Syntax Reference is sourced from `syntaxReference` in [`syntax-reference.ts`](../src/data/syntax-reference.ts). Hand-authored, stable-ID MCQs are maintained in [`syntax-quiz-authored.ts`](../src/data/syntax-quiz-authored.ts); each question has four choices and points to its reference rows. Kotlin/Java comparison MCQs are available when the learner selects Both. Trap rounds filter common language-confusion pairs.
+The Syntax Reference is sourced from `syntaxReference` in [`syntax-reference.ts`](../src/data/syntax-reference.ts). The hand-authored, stable-ID bank is maintained in [`syntax-quiz-authored.ts`](../src/data/syntax-quiz-authored.ts) and [`syntax-quiz-additional-authored.ts`](../src/data/syntax-quiz-additional-authored.ts). It contains four MCQs for each of the 44 concepts across all five Syntax Reference topics; questions link to the exact reference rows. Kotlin/Java comparison MCQs are available when the learner selects Both. Trap rounds filter common language-confusion pairs. The generated snapshot is [`SYNTAX_DRILL_QUESTIONS.md`](SYNTAX_DRILL_QUESTIONS.md).
 
 `getSyntaxReturnType` supplies return-type data for answer cards. The stage builder makes five-question stages, mixes MCQ task types when possible, and avoids repeating a concept inside a stage. Setup includes a collapsible preview of five syntax flashcards.
 
@@ -271,11 +271,11 @@ Tunable defaults in `SMART_REVISION_CONFIG`: box gaps `[1, 3, 7, 14, 30]` days; 
 
 ### Syntax Drill
 
-Syntax Drill is a third Mobile Interview home action and can be opened through `?mode=syntax`. Setup selects Kotlin, Java, or Both; any combination of Syntax reference sections; 10, 20, or all questions; and 30/60/120-second or untimed practice. Android sample MCQs are an optional Kotlin group. Trap-round-only and Mistakes-only filters are available. All questions are MCQ; rounds use five-question stages with no repeated concept inside a stage.
+Syntax Drill is a third Mobile Interview home action and can be opened through `?mode=syntax`. Setup selects Kotlin, Java, or Both; any combination of Syntax reference sections; 10, 20, or all questions; and 30/60/120-second or untimed practice. Android sample MCQs are an optional Kotlin group. Trap-round-only and Mistakes-only filters are available. The hand-authored bank has four MCQs for every Syntax Reference concept, covering every Kotlin and Java reference row. Rounds use five-question stages with no repeated concept and mix question types when available.
 
-Answers show the syntax, return type when available, example, memory cue, and matching Syntax-tab row link. Both-language comparisons display Kotlin and Java forms together. `?tab=syntax#syntax-row-...` opens the Syntax tab at the corresponding table row. Android MCQs reveal a full Kotlin reference sample and key-parts list; they are not run.
+Answers show the correct choice, explanations for all four choices, the reference syntax, return type when available, example, memory cue, and matching Syntax-tab row link. Both-language comparisons display Kotlin and Java forms together. `?tab=syntax#syntax-row-...` opens the Syntax tab at the corresponding table row. Android MCQs reveal a full Kotlin reference sample and key-parts list; they are not run. Each Syntax Drill and Android question can be rated from one to five stars; clicking the selected star clears the rating. Ratings use the existing question-statistics storage and are included in app backups without changing the storage key or schema version.
 
-The persisted session mode is optional `mode: 'syntax'` on the existing version-1 session shape. MCQ results update Mobile Interview question stats and Smart Revision; wrong answers become available through Mistakes-only filtering. There is no separate Syntax progress localStorage key. In-progress sessions, History, Q&A export, app backup, and restore use the existing Mobile Interview mechanisms.
+The persisted session mode is optional `mode: 'syntax'` on the existing version-1 session shape. MCQ results update Mobile Interview question stats and Smart Revision; wrong answers become available through Mistakes-only filtering. Per-question importance ratings are an optional field in existing version-2 question stats, so old stats and backups remain compatible. There is no separate Syntax progress localStorage key. In-progress sessions, History, Q&A export, app backup, and restore use the existing Mobile Interview mechanisms.
 
 Remaining scope exclusions are notifications, calendar due-question integration, automatic cloud sync, read-aloud, personal notes, global search, and daily goals/streaks. Manual full-app local and Google Drive backups include revision data.
 
@@ -293,7 +293,7 @@ The recap exposes “Copy all Q&A” and “Download .txt”. The download filen
 - **Changing timer semantics:** Update engine helpers and their tests first; UI timers rely on `endsAt`, not independent decrement state.
 - **Changing answer/result policy:** Update `submitAnswer`, coding verification callbacks, and the question-stat functions together. Keep short answer self-assessment distinct from automatic grading.
 - **Changing session persistence:** Keep parse/validate, load/save, backup bundle and migration behavior aligned. Add tests for malformed and legacy state.
-- **Changing question stats:** Preserve event-level idempotency; React effects and verification callbacks can fire more than once for the same prompt.
+- **Changing question stats:** Preserve event-level idempotency; React effects and verification callbacks can fire more than once for the same prompt. Keep question importance ratings optional and merge them with the same stable question IDs.
 
 ## 10. Tests and verification
 
@@ -463,7 +463,7 @@ Settings' full JSON backup is version 3 and contains `mobileInterview` as one se
 The controls live in **Settings → Data** and are deliberately separate:
 
 - **Local backup · This device**: **Export Local Backup** downloads the version-3 full-app JSON file; **Import Local Backup** reads a user-selected JSON file. It requires no Google sign-in and does not upload data.
-- **Google Drive backup · Cloud**: optional manual backup using Google Identity Services and Drive's private `appDataFolder`. The file is named `kotlin-interview-trainer-backup.json`; there is one file that is created on first save and updated on subsequent saves. The entire same full-app JSON is saved, including Mobile Interview history, schedules, question stats, Learn progress, and Smart Revision data. There is no automatic/background sync.
+- **Google Drive backup · Cloud**: optional manual backup using Google Identity Services and Drive's private `appDataFolder`. The file is named `kotlin-interview-trainer-backup.json`; there is one file that is created on first save and updated on subsequent saves. The entire same full-app JSON is saved, including Mobile Interview history, schedules, question stats and Syntax Drill importance ratings, Learn progress, and Smart Revision data. There is no automatic/background sync.
 - After successful Google authorization, the UI checks whether the Drive backup exists and shows its filename, last-modified timestamp, and size when Google provides them. **Refresh backup status** checks again; save and restore refresh the status too. A successful authorization with no matching file is shown as “No backup found,” distinct from an unchecked/error state.
 - Restore downloads and validates the JSON, then opens the same explicit **Merge / Add** or **Replace** confirmation used by local import. Merely signing in or checking status does not upload or alter local progress.
 - The selected Google account email is remembered in localStorage so the UI can offer **Continue as** after page refresh. OAuth access tokens are short-lived and are not persisted; reconnecting asks Google for a fresh token. **Log out** clears the in-memory token and remembered email on this device. It does not sign the user out of Google globally, revoke Google consent, or delete the Drive backup.

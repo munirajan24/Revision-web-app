@@ -35,6 +35,7 @@ import {
   recordMobileInterviewQuestionAnswerResult,
   recordMobileInterviewQuestionAttendance,
   recordMobileInterviewQuestionSkipped,
+  setMobileInterviewQuestionImportanceRating,
   saveMobileInterviewHistory,
   saveMobileInterviewSchedules,
   saveMobileInterviewSession,
@@ -494,6 +495,14 @@ export default function MobileInterview() {
       setStorageError(`This browser could not save ${description}.`);
     }
   }, []);
+  const rateQuestionImportance = (promptId: string, rating: number) => {
+    try {
+      setQuestionStats(setMobileInterviewQuestionImportanceRating(localStorage, promptId, rating));
+      setStorageError('');
+    } catch {
+      setStorageError('This browser could not save the question importance rating.');
+    }
+  };
   const recordRevisionAssessment = useCallback((sessionId: string, promptId: string, result: RevisionResult) => {
     if (result === 'unavailable') return;
     setRevisionData((current) => {
@@ -553,7 +562,7 @@ export default function MobileInterview() {
   const skippedQuestionCount = progressSessions.reduce((total, entry) => total + entry.prompts.filter((prompt) => prompt.skipped).length, 0);
 
   const clearQuestionStats = () => {
-    if (!window.confirm('Clear all question attendance, correct, wrong, and skipped statistics? This cannot be undone.')) return;
+    if (!window.confirm('Clear all question statistics and importance ratings? This cannot be undone.')) return;
     try {
       clearMobileInterviewQuestionStats(localStorage);
       setQuestionStats({});
@@ -1902,9 +1911,11 @@ export default function MobileInterview() {
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7 7-7-7 7-7" /></svg>
           </button>
           <div><span className="mobile-interview-kicker">{session.title ?? `${trackLabel(session.track)} interview`}</span><h2>{currentPrompt.sectionTitle}</h2></div>
-          <button className="mobile-interview-icon-button" type="button" onClick={toggleImportant} aria-pressed={currentPrompt.important} aria-label={currentPrompt.important ? 'Remove important mark' : 'Mark important'}>
-            {currentPrompt.important ? '★' : '☆'}
-          </button>
+          {session.mode !== 'syntax' && (
+            <button className="mobile-interview-icon-button" type="button" onClick={toggleImportant} aria-pressed={currentPrompt.important} aria-label={currentPrompt.important ? 'Remove important mark' : 'Mark important'}>
+              {currentPrompt.important ? '★' : '☆'}
+            </button>
+          )}
         </header>
         <div className="mobile-revision-question-control">
           {session.mode === 'revision' && currentPrompt.pickReason && <span className={`mobile-revision-reason is-${currentPrompt.pickReason}`}>{revisionReasonLabel(currentPrompt.pickReason)}</span>}
@@ -1942,6 +1953,29 @@ export default function MobileInterview() {
             <span>Correct <strong>{questionStats[currentPrompt.id]?.correct ?? 0}</strong></span>
             <span>Wrong <strong>{questionStats[currentPrompt.id]?.wrong ?? 0}</strong></span>
             <span>Skipped <strong>{questionStats[currentPrompt.id]?.skipped ?? 0}</strong></span>
+            {session.mode === 'syntax' && (
+              <span className="mobile-syntax-importance-rating">
+                Importance
+                <span role="group" aria-label="Rate question importance">
+                  {[1, 2, 3, 4, 5].map((rating) => {
+                    const currentRating = questionStats[currentPrompt.id]?.importanceRating ?? 0;
+                    const clearsRating = currentRating === rating;
+                    return (
+                      <button
+                        key={rating}
+                        type="button"
+                        aria-label={clearsRating ? 'Clear importance rating' : `Set importance to ${rating} star${rating === 1 ? '' : 's'}`}
+                        aria-pressed={currentRating >= rating}
+                        title={clearsRating ? 'Clear rating' : `${rating} out of 5 stars`}
+                        onClick={() => rateQuestionImportance(currentPrompt.id, clearsRating ? 0 : rating)}
+                      >
+                        {currentRating >= rating ? '★' : '☆'}
+                      </button>
+                    );
+                  })}
+                </span>
+              </span>
+            )}
           </div>
           <button type="button" className="mobile-interview-text-button" onClick={clearQuestionStats}>Clear stats</button>
         </aside>

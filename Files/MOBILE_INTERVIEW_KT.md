@@ -6,7 +6,7 @@ This document explains Mobile Interview, Learn & Q&A, and Smart Revision: where 
 
 **Implementation snapshot:** commit `3f999b9` (`Add Smart Revision and restore answer images`)
 
-**Primary implementation roots:** [`src/components/MobileInterview.tsx`](../src/components/MobileInterview.tsx), [`src/engine/mobile-interview.ts`](../src/engine/mobile-interview.ts), [`src/engine/learn-track.ts`](../src/engine/learn-track.ts), and [`src/engine/smart-revision.ts`](../src/engine/smart-revision.ts)
+**Primary implementation roots:** [`src/components/MobileInterview.tsx`](../src/components/MobileInterview.tsx), [`src/engine/mobile-interview.ts`](../src/engine/mobile-interview.ts), [`src/engine/learn-track.ts`](../src/engine/learn-track.ts), [`src/engine/smart-revision.ts`](../src/engine/smart-revision.ts), [`src/data/syntax-reference.ts`](../src/data/syntax-reference.ts), [`src/data/syntax-quiz-bank.ts`](../src/data/syntax-quiz-bank.ts), and [`src/data/android-syntax-samples.ts`](../src/data/android-syntax-samples.ts)
 
 This snapshot describes behavior that is present in the code and covered by the focused test suite. It is not a proposal or a list of planned features. When implementation code changes, update this file and the relevant engine/bank tests in the same change.
 
@@ -18,6 +18,9 @@ This snapshot describes behavior that is present in the code and covered by the 
 | Parse the source interview-question HTML and create source question records | [`src/data/interview-question-bank.ts`](../src/data/interview-question-bank.ts) |
 | Convert source questions and generated coding problems into Mobile Interview sets | [`src/data/mobile-interview-bank.ts`](../src/data/mobile-interview-bank.ts) |
 | Generated coding problem catalog, examples, contracts, and Kotlin/Java solutions | [`src/data/roadmap.ts`](../src/data/roadmap.ts) |
+| Kotlin/Java syntax tables, examples, notes, and return types | [`src/data/syntax-reference.ts`](../src/data/syntax-reference.ts) |
+| Stable-ID Syntax Drill question generation, filtering, and staged rounds | [`src/data/syntax-quiz-bank.ts`](../src/data/syntax-quiz-bank.ts) |
+| Android sample prompts, reference code, and key-part checklists | [`src/data/android-syntax-samples.ts`](../src/data/android-syntax-samples.ts) |
 | Session, timer, history, schedule, backup, Q&A formatting, and statistics rules | [`src/engine/mobile-interview.ts`](../src/engine/mobile-interview.ts) |
 | Learn & Q&A stage chunking, learned flags, progress validation and merge | [`src/engine/learn-track.ts`](../src/engine/learn-track.ts) |
 | Pure Smart Revision scheduling, selection, coverage, promotion, and merge rules | [`src/engine/smart-revision.ts`](../src/engine/smart-revision.ts) |
@@ -27,9 +30,9 @@ This snapshot describes behavior that is present in the code and covered by the 
 | Coding editor, Kotlin/Java execution, expected-output check, and coding answer UI | [`src/components/CodingInterviewExperience.tsx`](../src/components/CodingInterviewExperience.tsx) |
 | Flexible output comparison for coding answers | [`src/utils/output-comparison.ts`](../src/utils/output-comparison.ts) |
 | Mobile Interview layout and responsive styles | [`src/styles.css`](../src/styles.css) |
-| Feature and behavior regression tests | [`src/engine/mobile-interview.test.ts`](../src/engine/mobile-interview.test.ts), [`src/data/mobile-interview-bank.test.ts`](../src/data/mobile-interview-bank.test.ts) |
+| Feature and behavior regression tests | [`src/engine/mobile-interview.test.ts`](../src/engine/mobile-interview.test.ts), [`src/data/mobile-interview-bank.test.ts`](../src/data/mobile-interview-bank.test.ts), [`src/data/syntax-quiz-bank.test.ts`](../src/data/syntax-quiz-bank.test.ts) |
 
-Navigation uses the `mobile-interview` view and `?tab=mobile-interview`. The home actions are Learn & Q&A, Smart Revision, New interview, Categories, and History. Learn & Q&A sets `&mode=learn`; Smart Revision sets `&mode=revision`. In the sidebar, “Mobile interview” is directly below Dashboard.
+Navigation uses the `mobile-interview` view and `?tab=mobile-interview`. The home actions are Learn & Q&A, Smart Revision, Syntax Drill, New interview, Categories, and History. Learn & Q&A sets `&mode=learn`; Smart Revision sets `&mode=revision`; Syntax Drill sets `&mode=syntax`. In the sidebar, “Mobile interview” is directly below Dashboard.
 
 ## 2. Data sources and question-bank construction
 
@@ -90,6 +93,14 @@ For each question, `parseProgrammingCodingPrompt`:
 
 Kotlin and Java source prompts are paired by their position within the filtered language lists. A source programming question is included only when its own and partner-language solution lists are both non-empty. If editing the source HTML, keep equivalent Kotlin and Java questions in the same order.
 
+### D. Syntax Drill and Android samples
+
+The Syntax Reference is sourced from `syntaxReference` in [`syntax-reference.ts`](../src/data/syntax-reference.ts). Hand-authored, stable-ID MCQs are maintained in [`syntax-quiz-authored.ts`](../src/data/syntax-quiz-authored.ts); each question has four choices and points to its reference rows. Kotlin/Java comparison MCQs are available when the learner selects Both. Trap rounds filter common language-confusion pairs.
+
+`getSyntaxReturnType` supplies return-type data for answer cards. The stage builder makes five-question stages, mixes MCQ task types when possible, and avoids repeating a concept inside a stage. Setup includes a collapsible preview of five syntax flashcards.
+
+[`android-syntax-samples.ts`](../src/data/android-syntax-samples.ts) is a separate Kotlin-oriented MCQ bank for Activity/ViewBinding, Intent extras, RecyclerView, Fragments, ViewModel/StateFlow/coroutines, Retrofit, Room, DataStore, Compose, permission requests, and WorkManager. The answer view retains each full reference sample and its key-parts list; samples are not executed.
+
 ## 3. Screen and session lifecycle
 
 `MobileInterview` in [`MobileInterview.tsx`](../src/components/MobileInterview.tsx) owns feature-level React state:
@@ -100,12 +111,12 @@ Kotlin and Java source prompts are paired by their position within the filtered 
 - Question-level attended/correct/wrong/skipped statistics.
 - Feedback overlay, copy status, and coding keyboard state.
 
-The main screens are `home`, `practice`, `sets`, `history`, `session`, and `recap`.
+The main screens are `home`, `practice`, `sets`, `history`, `revision`, `syntax`, `session`, and `recap`.
 
 ### Starting a session
 
 1. The setup screen chooses question sets and sections. “Select all” and “Clear” act on the corresponding selection.
-2. `getSectionOrientedPrompts` walks selected sets, then selected sections, then questions in bank order. `toMobilePrompt` maps each bank question to the persisted session prompt shape and marks coding questions with `kind: 'coding'`.
+2. `getSectionOrientedPrompts` walks selected sets, then selected sections, then questions in bank order. `toMobilePrompt` maps each bank question to the persisted session prompt shape, including MCQ fields and optional syntax metadata, and marks coding questions with `kind: 'coding'`.
 3. Optional randomization shuffles a copy of the prompts using Fisher–Yates.
 4. `beginSession` selects the schedule's settings if launched from the calendar; otherwise it uses the current setup's time choices.
 5. `createMobileInterviewSession` in the engine validates the input and produces a version-1 session with a unique ID, active index `0`, timers, and prompt copies.
@@ -135,16 +146,18 @@ The session header shows section and overall question progress. The recap and hi
 - Coding problem ID/language, code per language, optional stdin, and verification state.
 - Per-prompt time limit, remaining seconds, and expiration flag.
 
-The type and submit path support `short-answer`, `mcq`, and `coding`. The current `toMobilePrompt` bank mapper sets coding explicitly and otherwise leaves the kind unset (the short-answer path). It does not currently parse MCQ choices out of the source HTML; MCQ handling is available for prompts that provide `options` and `correctOptionId`.
+The type and submit path support `short-answer`, `mcq`, `coding`, and the legacy `syntax-code` kind. Normal source questions use the short-answer path; every current Syntax Drill question, including Android topics, carries MCQ options and a correct option ID. The source HTML itself is not parsed into MCQ choices. Syntax metadata records the language, Syntax reference coordinates, and (for Android samples) reference code and key parts.
 
 ### Answer and correctness behavior
 
 - **Short answer:** Submitting pauses the prompt and opens feedback. It is not automatically machine-graded. After viewing the reference answer, the learner can self-assess “Correct” or “Not yet”; the chosen result updates the prompt and persistent stats.
 - **MCQ:** The selected option is compared with `correctOptionId`; correct/wrong is recorded at submission.
+- **Syntax Drill MCQ:** The selected option is compared with `correctOptionId`; correct/wrong is recorded at submission and the answer card shows the relevant reference rows.
+- **Android sample MCQ:** Android choices are machine-graded like other MCQs. The answer view shows the complete sample, key parts, and memory cue; code is not executed.
 - **Coding:** Submitting non-empty code pauses the session prompt and opens the coding verification flow. The code runs; if the runner succeeds and an expected output exists, output comparison determines correct/wrong. Compile/runtime/runner failures are recorded as verification unavailable rather than a wrong answer. Submitting with an empty current-language editor marks the prompt skipped (not attended) and shows “Skipped · no code entered”; if the learner later returns and submits code, the skip is removed and attendance is counted.
 - **Reference answers:** Source HTML answers are shown in the feedback view. The `referenceRevealed` flag feeds recap/history and Q&A export.
 
-Short-answer feedback can advance automatically after a short delay unless the answer has been viewed; coding has a separate verification/timeout UI.
+Ordinary short-answer feedback can advance automatically after a short delay unless the answer has been viewed; Syntax Drill feedback remains open so its answer card can be reviewed. Coding has a separate verification/timeout UI.
 
 ## 5. Timer behavior
 
@@ -155,6 +168,7 @@ Timer calculations live in [`mobile-interview.ts`](../src/engine/mobile-intervie
 - `TimeWheelPicker` offers 30 seconds and minute increments from 1 through 30 minutes.
 - The ordinary time-per-question picker is always shown in setup.
 - The separate program timer is shown only when one of the selected prompts has “program” in its set/checklist title or section title, or is a coding prompt (`isProgramInterviewPrompt`). This covers generated sets titled “Kotlin Coding” and “Java Coding,” which do not literally contain “program.”
+- Syntax Drill defaults to 30 seconds per syntax question and offers 60 seconds, 120 seconds, or untimed practice. Android `syntax-code` samples use the selected program timer (15 minutes by default).
 - Scheduled sessions store their time choices and randomization choice on `MobileInterviewSchedule`.
 
 ### Per-prompt allocation
@@ -210,7 +224,7 @@ Mobile Interview state is stored in browser `localStorage` using these keys:
 
 Session serialization is validated by `parseMobileInterviewSession` before being trusted. It checks status, timing, active index, prompt structure and optional fields; malformed JSON or incompatible data is ignored rather than crashing the screen. Legacy sessions are normalized/migrated when loaded. History contains finished sessions and is ordered newest first.
 
-The app's backup integration in [`App.tsx`](../src/App.tsx) calls `loadMobileInterviewBackup` / `saveMobileInterviewBackup`. The bundle includes the active session, finished history, schedules, question statistics, Learn & Q&A progress, and Smart Revision data. Both local JSON export/import and optional manual Google Drive backup use this same full-app bundle. Restoring with **Merge / Add** unions statistics by unique session + prompt event and merges revision priorities, memory records, coverage cycle, settings, and interview date. **Replace** replaces the complete Mobile Interview section.
+The app's backup integration in [`App.tsx`](../src/App.tsx) calls `loadMobileInterviewBackup` / `saveMobileInterviewBackup`. The bundle includes the active session, finished history, schedules, question statistics, Learn & Q&A progress, and Smart Revision data. Syntax sessions and prompt metadata use the existing session/history payload; generated questions have stable IDs so stats and revision records remain associated after reload. Both local JSON export/import and optional manual Google Drive backup use this same full-app bundle. Restoring with **Merge / Add** unions statistics by unique session + prompt event and merges revision priorities, memory records, coverage cycle, settings, and interview date. **Replace** replaces the complete Mobile Interview section.
 
 The full app backup remains version 3. Statistics, Learn progress, and Smart Revision fields are optional when parsing older version-3 backups; missing fields restore as empty state. Invalid optional Smart Revision data is ignored without rejecting the other backup sections. Newly exported version-3 backups include all three payloads.
 
@@ -251,9 +265,17 @@ The pure scheduler in [`smart-revision.ts`](../src/engine/smart-revision.ts) acc
 
 Selection precedence is Due, Weak, New, then Rest. Weighted sampling is without replacement; unseen normal questions are exhausted before normal repeats. Priority and weak questions can recur sooner. A single bank-wide cycle is advanced once all questions in the selected candidate scope have been seen; displayed coverage is calculated from the current scope. An optional interview date shifts the Due/Weak/New/priority mix for the 14+, 7–13, 2–6, and 0–1 day windows. The setup supports question scope, 5/10/15/20/30 question sessions, date, and editable Due/Weak/New percentages.
 
-The revision localStorage payload has its own schema version 1 and does not change question-statistics or Learn-progress schemas. Missing or malformed optional revision data in a version-3 app backup becomes empty revision state without discarding other backup sections. Merge takes the maximum priority/cycle, uses the more recently assessed memory record, and takes global settings/date from the newer modified block (incoming wins ties). History has a Revision filter. Permanent priority is editable from session prompts and Learn cards; repeated errors can auto-promote a question and are shown in the UI.
+The revision localStorage payload has its own schema version 1 and does not change question-statistics or Learn-progress schemas. Missing or malformed optional revision data in a version-3 app backup becomes empty revision state without discarding other backup sections. Merge takes the maximum priority/cycle, uses the more recently assessed memory record, and takes global settings/date from the newer modified block (incoming wins ties). History has Revision and Syntax filters. Syntax questions are included in revision selection by stable ID; results use the same `[1, 3, 7, 14, 30]`-day box schedule. The Syntax setup's **Mistakes only** scope is derived from question stats (wrong count non-zero and at least the correct count); it adds no second mistake-progress store. Permanent priority is editable from session prompts and Learn cards; repeated errors can auto-promote a question and are shown in the UI.
 
 Tunable defaults in `SMART_REVISION_CONFIG`: box gaps `[1, 3, 7, 14, 30]` days; priority gap multipliers `1`, `0.75`, and `0.5`; default session size `10` (allowed `5`–`30`); default pool mix Due/Weak/New `30/20/50`; score weights overdue/priority/error/unseen/age/recent `3/1.5/2/1/0.5/-2`.
+
+### Syntax Drill
+
+Syntax Drill is a third Mobile Interview home action and can be opened through `?mode=syntax`. Setup selects Kotlin, Java, or Both; any combination of Syntax reference sections; 10, 20, or all questions; and 30/60/120-second or untimed practice. Android sample MCQs are an optional Kotlin group. Trap-round-only and Mistakes-only filters are available. All questions are MCQ; rounds use five-question stages with no repeated concept inside a stage.
+
+Answers show the syntax, return type when available, example, memory cue, and matching Syntax-tab row link. Both-language comparisons display Kotlin and Java forms together. `?tab=syntax#syntax-row-...` opens the Syntax tab at the corresponding table row. Android MCQs reveal a full Kotlin reference sample and key-parts list; they are not run.
+
+The persisted session mode is optional `mode: 'syntax'` on the existing version-1 session shape. MCQ results update Mobile Interview question stats and Smart Revision; wrong answers become available through Mistakes-only filtering. There is no separate Syntax progress localStorage key. In-progress sessions, History, Q&A export, app backup, and restore use the existing Mobile Interview mechanisms.
 
 Remaining scope exclusions are notifications, calendar due-question integration, automatic cloud sync, read-aloud, personal notes, global search, and daily goals/streaks. Manual full-app local and Google Drive backups include revision data.
 
@@ -279,6 +301,7 @@ Useful focused commands:
 
 ```powershell
 npx vitest run src/engine/mobile-interview.test.ts src/data/mobile-interview-bank.test.ts
+npx vitest run src/data/syntax-quiz-bank.test.ts
 npx vitest run src/engine/learn-track.test.ts src/engine/app-backup.test.ts
 npx vitest run src/engine/smart-revision.test.ts
 npm run build
@@ -306,6 +329,12 @@ App navigation (?tab=mobile-interview)
               -> new round / home / history dialog
      -> Categories: browse set and section counts, select a set into setup
      -> History: inspect completed sessions and per-question outcomes
+     -> Syntax Drill (?mode=syntax)
+        -> choose Kotlin / Java / Both, topics, count, timer, and optional Android sample MCQs
+        -> optionally review five syntax flashcards and memory cues
+        -> answer staged MCQs
+        -> review answer cards, Syntax Mistakes, History, and Smart Revision scheduling
+        -> review Android reference samples and key parts after answering
      -> Smart Revision (?mode=revision)
         -> choose scope, session size, optional interview date, and pool mix
         -> build weighted Due/Weak/New/Priority picks
@@ -315,7 +344,7 @@ App navigation (?tab=mobile-interview)
 
 ### Home, setup, and selection details
 
-- The home screen has a resume card when an unfinished session exists, then Learn & Q&A, Smart Revision, New interview, Categories, History, and a month calendar. Learn & Q&A is the first home action rather than a persistent Interview/Learn toggle.
+- The home screen has a resume card when an unfinished session exists, then Learn & Q&A, Smart Revision, Syntax Drill, New interview, Categories, History, and a month calendar. Learn & Q&A is the first home action rather than a persistent Interview/Learn toggle.
 - The resume card restores the saved prompt. A paused session resumes its timer; an expired coding prompt advances through the coding continuation path.
 - Categories is an informational library; selecting one preselects its set and every section, then opens setup.
 - Setup starts with no categories selected. Category “Select all” / “Clear” updates both selected set IDs and the section IDs that belong to those sets. Section-level selection can then narrow the question pool. The available-question count is computed from selected set + section IDs.
@@ -339,7 +368,7 @@ App navigation (?tab=mobile-interview)
 ### Recap, counters, and answer display
 
 - Recap counts sections, answered prompts, skipped prompts, reference answers viewed, and important prompts.
-- The recap list shows each question, section, important/skipped/answered status, result where available, and typed response. Reference content is marked as viewed but is not rendered inline for every row.
+- The recap list shows each question, section, important/skipped/answered status, result where available, and typed response. Syntax recaps can expand the reference answer per question; ordinary reference content is marked as viewed but is not rendered inline for every row.
 - Statistics displayed alongside the active question are lifetime per-question counters; recap counts are for the current attempt (or aggregate session-history summaries in History).
 - “Clear stats” is available in the active question UI, requires confirmation, and clears all question counters for this browser origin—not only the displayed question.
 - A missing reference answer is explicitly displayed as unavailable rather than inferred from the user's answer.
@@ -453,7 +482,7 @@ These are current behavior, not assumptions for new feature design:
 
 1. There is no in-app schedule creation or edit flow.
 2. There is no visible “untimed interview” option in setup, although the engine retains untimed/legacy session support.
-3. The current question bank mapper does not turn HTML questions into MCQs. The engine/UI supports MCQ prompts only when `options` and `correctOptionId` are supplied by another source.
+3. The current source-HTML question mapper does not turn HTML questions into MCQs. The engine/UI supports MCQ prompts when a bank supplies `options` and `correctOptionId`; Syntax Drill generates these from the typed Syntax reference.
 4. Short answers are self-assessed; there is no semantic AI grader or server-side answer evaluation.
 5. Coding verification is a single displayed-example output check, not hidden tests, and solution tests are not run automatically.
 6. General Q&A export includes typed answers, selected options, coding drafts, and the first/default generated coding reference solution. It does not include every alternative solution variant.
@@ -466,4 +495,4 @@ These are current behavior, not assumptions for new feature design:
 
 When asking another AI to change Mobile Interview, include this summary and point it to this document:
 
-> Mobile Interview is a lazy-loaded React feature in `src/components/MobileInterview.tsx`, routed by `src/App.tsx` as `?tab=mobile-interview`. Its bank is built from the local raw HTML parsed in `src/data/interview-question-bank.ts`, mapped/generated in `src/data/mobile-interview-bank.ts`, plus coding problems in `src/data/roadmap.ts`. Session domain logic and validation/persistence are in `src/engine/mobile-interview.ts`; coding editor/runners are in `src/components/CodingInterviewExperience.tsx`; output comparison is in `src/utils/output-comparison.ts`. Active session, history, schedules and question stats use separate localStorage keys. Full app backups include all of these, including attendance/correct/wrong/skipped counters and event IDs; manual Google Drive backup uses the same full-app data. Short answers are self-assessed; MCQs compare IDs; coding compares successful runner stdout with the first example only. Preserve timer deadline semantics (`endsAt`), per-prompt remaining time, session+prompt statistics deduplication, and parser/backup compatibility. Read this document before proposing edits; add focused regression tests in the paired engine/bank test files and report any current limitation rather than assuming it exists.
+> Mobile Interview is a lazy-loaded React feature in `src/components/MobileInterview.tsx`, routed by `src/App.tsx` as `?tab=mobile-interview`. Its bank is built from the local raw HTML parsed in `src/data/interview-question-bank.ts`, mapped/generated in `src/data/mobile-interview-bank.ts`, coding problems in `src/data/roadmap.ts`, Syntax reference rows in `src/data/syntax-reference.ts` / `src/data/syntax-quiz-bank.ts`, authored syntax MCQs in `src/data/syntax-quiz-authored.ts`, and Android sample MCQs in `src/data/android-syntax-samples.ts`. Session domain logic and validation/persistence are in `src/engine/mobile-interview.ts`; coding editor/runners are in `src/components/CodingInterviewExperience.tsx`; output comparison is in `src/utils/output-comparison.ts`. Active session, history, schedules and question stats use separate localStorage keys. Full app backups include all of these, including attendance/correct/wrong/skipped counters and event IDs; manual Google Drive backup uses the same full-app data. Short answers are self-assessed; MCQs compare IDs; Android sample MCQs reveal reference code and key parts; coding compares successful runner stdout with the first example only. Preserve timer deadline semantics (`endsAt`), per-prompt remaining time, session+prompt statistics deduplication, and parser/backup compatibility. Read this document before proposing edits; add focused regression tests in the paired engine/bank test files and report any current limitation rather than assuming it exists.

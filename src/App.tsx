@@ -405,6 +405,19 @@ export default function App() {
   }, [view]);
 
   useEffect(() => {
+    if (view !== 'reference') return;
+    const targetId = window.location.hash.slice(1);
+    if (!targetId.startsWith('syntax-row-')) return;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(targetId)?.scrollIntoView({
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+        block: 'center',
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [view]);
+
+  useEffect(() => {
     document.body.dataset.theme = theme;
     document.body.dataset.language = language;
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ progress, drafts, theme, language, selectedProblemId, mode }));
@@ -1571,7 +1584,7 @@ export default function App() {
                             </thead>
                             <tbody>
                               {concept.rows[language].map((row, rowIndex) => (
-                                <tr key={`${row.useCase}-${row.syntax}`}>
+                                <tr id={`syntax-row-${section.id}-${concept.id}-${language}-${rowIndex}`} key={`${row.useCase}-${row.syntax}`}>
                                   <th scope="row">{row.useCase}</th>
                                   <td><code>{row.syntax}</code></td>
                                   <td><code>{getSyntaxReturnType(concept.id, rowIndex, language)}</code></td>

@@ -475,6 +475,24 @@ export const syntaxReference: SyntaxReferenceSection[] = [
         },
       },
       {
+        id: 'higher-order-functions',
+        title: 'Accept and pass a function',
+        note: {
+          kotlin: 'A function is higher-order when it accepts or returns another function. Kotlin function types use (Input) -> Output.',
+          java: 'Java commonly uses functional interfaces such as IntBinaryOperator, with lambdas passed as arguments.',
+        },
+        rows: {
+          kotlin: [
+            { useCase: 'Accept a function parameter', syntax: 'operation: (Int, Int) -> Int', example: 'fun calculate(a: Int, b: Int, operation: (Int, Int) -> Int) = operation(a, b)' },
+            { useCase: 'Pass a lambda argument', syntax: 'calculate(4, 2) { a, b -> a + b }', example: 'val sum = calculate(4, 2) { a, b -> a + b }' },
+          ],
+          java: [
+            { useCase: 'Accept a function parameter', syntax: 'IntBinaryOperator operation', example: 'static int calculate(int a, int b, IntBinaryOperator operation) { return operation.applyAsInt(a, b); }' },
+            { useCase: 'Pass a lambda argument', syntax: 'calculate(4, 2, (a, b) -> a + b)', example: 'int sum = calculate(4, 2, (a, b) -> a + b);' },
+          ],
+        },
+      },
+      {
         id: 'null-handling',
         title: 'Handle a possibly missing value',
         rows: {
@@ -736,6 +754,7 @@ const syntaxReturnTypes: Record<string, Record<SyntaxReferenceLanguage, string[]
   variables: { kotlin: ['String', 'Int'], java: ['String', 'int'] },
   conditions: { kotlin: ['No value (statement)'], java: ['No value (statement)'] },
   functions: { kotlin: ['Int'], java: ['int'] },
+  'higher-order-functions': { kotlin: ['Int', 'Int'], java: ['int', 'int'] },
   'null-handling': { kotlin: ['Int?', 'String'], java: ['No value (statement)', 'String'] },
   conversions: { kotlin: ['Int', 'String'], java: ['int', 'String'] },
   'string-length': { kotlin: ['Int'], java: ['int'] },

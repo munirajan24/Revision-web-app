@@ -541,6 +541,79 @@ describe('mobile interview sessions', () => {
     });
   });
 
+  it('round-trips Syntax Drill mode, generated MCQ data, and Android checklist metadata', () => {
+    const syntaxSession = createMobileInterviewSession([
+      {
+        ...prompt('syntax-question'),
+        kind: 'mcq',
+        options: [{ id: 'syntax-correct', text: '.length' }, { id: 'syntax-wrong', text: '.size' }],
+        correctOptionId: 'syntax-correct',
+        syntaxPractice: {
+          type: 'mcq',
+          language: 'kotlin',
+          sectionId: 'data-access',
+          conceptId: 'length-and-size',
+          rowIndex: 0,
+          expectedAnswers: ['.length'],
+        },
+      },
+      {
+        ...prompt('android-sample'),
+        kind: 'syntax-code',
+        syntaxPractice: {
+          type: 'android-code',
+          language: 'kotlin',
+          keyParts: ['onCreate', 'setContentView'],
+        },
+      },
+    ], 'kotlin', 0, 1_000, { untimed: true, mode: 'syntax' });
+
+    expect(parseMobileInterviewSession(syntaxSession)).toMatchObject({
+      mode: 'syntax',
+      prompts: [
+        { kind: 'mcq', correctOptionId: 'syntax-correct', syntaxPractice: { type: 'mcq', expectedAnswers: ['.length'] } },
+        { kind: 'syntax-code', syntaxPractice: { type: 'android-code', keyParts: ['onCreate', 'setContentView'] } },
+      ],
+    });
+
+    const timedAndroidSample = createMobileInterviewSession([
+      {
+        ...prompt('timed-android-sample'),
+        kind: 'syntax-code',
+        syntaxPractice: { type: 'android-code', language: 'kotlin', keyParts: ['onCreate'] },
+      },
+    ], 'kotlin', 0, 1_000, {
+      mode: 'syntax',
+      questionTimeLimitSeconds: 30,
+      programQuestionTimeLimitSeconds: 900,
+    });
+    expect(timedAndroidSample.prompts[0].timeLimitSeconds).toBe(900);
+
+    const timedSyntaxQuestions = createMobileInterviewSession([
+      {
+        ...prompt('timed-mcq'),
+        kind: 'mcq',
+        syntaxPractice: { type: 'mcq', language: 'kotlin' },
+      },
+      {
+        ...prompt('timed-write-it'),
+        kind: 'short-answer',
+        syntaxPractice: { type: 'fill-blank', language: 'kotlin' },
+      },
+      {
+        ...prompt('timed-android'),
+        kind: 'syntax-code',
+        syntaxPractice: { type: 'android-code', language: 'kotlin', keyParts: ['onCreate'] },
+      },
+    ], 'kotlin', 0, 1_000, {
+      mode: 'syntax',
+      questionTimeLimitSeconds: 30,
+      programQuestionTimeLimitSeconds: 900,
+    });
+    expect(timedSyntaxQuestions.prompts.map((item) => item.timeLimitSeconds)).toEqual([30, 90, 900]);
+    expect(timedSyntaxQuestions.endsAt).toBe(31_000);
+  });
+
   it('backs up and restores Mobile Interview attendance, correct, wrong, and skipped stats', () => {
     const source = memoryStorage();
     recordMobileInterviewQuestionAttendance(source, 'session-1', 'question-1');

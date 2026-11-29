@@ -5,6 +5,16 @@ import CodingInterviewExperience, { CodingInterviewErrorBoundary } from './Codin
 import LearnQA from './LearnQA';
 import { interviewQuestions } from '../data/interview-question-bank';
 import { getMobileCodingQuestionBank, getMobileQuestionBank, getMobileQuestionSets, type MobileBankQuestion } from '../data/mobile-interview-bank';
+import { getAndroidSyntaxSampleBank } from '../data/android-syntax-samples';
+import { buildSyntaxAnswerCard } from '../data/syntax-quiz-answer-card';
+import {
+  buildSyntaxQuizRound,
+  filterSyntaxQuizQuestions,
+  getSyntaxQuestionById,
+  getSyntaxQuizBank,
+  syntaxGroupMnemonics,
+} from '../data/syntax-quiz-bank';
+import { syntaxReference } from '../data/syntax-reference';
 import { formatAppDate, formatAppDateKey, formatAppDateTime, formatAppFileDateTime } from '../utils/date-format';
 import {
   createMobileInterviewSession,
@@ -61,13 +71,18 @@ import {
   type LearnTrackProgress,
 } from '../engine/learn-track';
 
-type MobileInterviewScreen = 'home' | 'practice' | 'sets' | 'history' | 'revision' | 'session' | 'recap';
+type MobileInterviewScreen = 'home' | 'practice' | 'sets' | 'history' | 'revision' | 'syntax' | 'session' | 'recap';
+type SyntaxLanguageSelection = 'kotlin' | 'java' | 'both';
+type SyntaxRoundSize = '10' | '20' | 'all';
 
 const QUESTION_TIME_OPTIONS = [30, ...Array.from({ length: 30 }, (_, index) => (index + 1) * 60)];
 
 export default function MobileInterview() {
   const [session, setSession] = useState<MobileInterviewSession | null>(() => loadMobileInterviewSession(localStorage));
-  const [screen, setScreen] = useState<MobileInterviewScreen>(() => new URLSearchParams(window.location.search).get('mode') === 'revision' ? 'revision' : 'home');
+  const [screen, setScreen] = useState<MobileInterviewScreen>(() => {
+    const mode = new URLSearchParams(window.location.search).get('mode');
+    return mode === 'revision' ? 'revision' : mode === 'syntax' ? 'syntax' : 'home';
+  });
   const [learnMode, setLearnMode] = useState(() => new URLSearchParams(window.location.search).get('mode') === 'learn');
   const [learnProgress, setLearnProgress] = useState<LearnProgress>(() => loadLearnProgress(localStorage));
   const [revisionData, setRevisionData] = useState<SmartRevisionData>(() => loadSmartRevisionData(localStorage));
@@ -81,10 +96,15 @@ export default function MobileInterview() {
   const revisionCloseButtonRef = useRef<HTMLButtonElement>(null);
   const [learnResumeTrackId, setLearnResumeTrackId] = useState('');
   const [learnResumeStageId, setLearnResumeStageId] = useState('');
-  const [historyFilter, setHistoryFilter] = useState<'all' | 'interview' | 'learn' | 'revision'>('all');
+  const [historyFilter, setHistoryFilter] = useState<'all' | 'interview' | 'learn' | 'revision' | 'syntax'>('all');
   const [importantOnly, setImportantOnly] = useState(false);
   const [storageError, setStorageError] = useState('');
-  const [questionBank] = useState(() => [...getMobileQuestionBank(), ...getMobileCodingQuestionBank()]);
+  const [questionBank] = useState(() => [
+    ...getMobileQuestionBank(),
+    ...getMobileCodingQuestionBank(),
+    ...getSyntaxQuizBank(),
+    ...getAndroidSyntaxSampleBank(),
+  ]);
   const [questionSets] = useState(() => getMobileQuestionSets(questionBank));
   const [selectedSetIds, setSelectedSetIds] = useState<string[]>([]);
   const [selectedSectionIds, setSelectedSectionIds] = useState<string[]>([]);
@@ -101,6 +121,14 @@ export default function MobileInterview() {
   });
   const [questionTimeLimitSeconds, setQuestionTimeLimitSeconds] = useState(120);
   const [programQuestionTimeLimitSeconds, setProgramQuestionTimeLimitSeconds] = useState(900);
+  const [syntaxLanguage, setSyntaxLanguage] = useState<SyntaxLanguageSelection>('kotlin');
+  const [syntaxRoundSize, setSyntaxRoundSize] = useState<SyntaxRoundSize>('10');
+  const [syntaxTimeLimitSeconds, setSyntaxTimeLimitSeconds] = useState(30);
+  const [syntaxTimerEnabled, setSyntaxTimerEnabled] = useState(true);
+  const [syntaxTopicIds, setSyntaxTopicIds] = useState<string[]>(['data-access', 'iteration', 'collections', 'everyday-syntax', 'strings']);
+  const [syntaxAndroidSamplesEnabled, setSyntaxAndroidSamplesEnabled] = useState(false);
+  const [syntaxTrapRoundOnly, setSyntaxTrapRoundOnly] = useState(false);
+  const [syntaxMistakesOnly, setSyntaxMistakesOnly] = useState(false);
   const [clockNow, setClockNow] = useState(() => Date.now());
   const [showHistory, setShowHistory] = useState(false);
   const [copyNotice, setCopyNotice] = useState('');
@@ -110,6 +138,7 @@ export default function MobileInterview() {
   const longPressPointerType = useRef('');
   const longPressHandled = useRef(false);
   const [feedback, setFeedback] = useState<{ promptId: string; result: 'correct' | 'incorrect' | 'submitted' | 'skipped'; reveal: boolean; answerViewed: boolean } | null>(null);
+  const androidCodeTextareaRef = useRef<HTMLTextAreaElement>(null);
   const selectedSets = useMemo(
     () => questionSets.filter((set) => selectedSetIds.includes(set.id)),
     [questionSets, selectedSetIds],
@@ -129,6 +158,34 @@ export default function MobileInterview() {
     selectedSectionIds,
   ),
   [questionBank, selectedSectionIds, selectedSetIds]);
+  const availableSyntaxQuestions = useMemo(() => filterSyntaxQuizQuestions(questionBank, {
+    language: syntaxLanguage,
+    topicIds: syntaxTopicIds,
+    includeAndroidSamples: syntaxAndroidSamplesEnabled,
+    onlyTraps: syntaxTrapRoundOnly,
+    onlyMistakes: syntaxMistakesOnly,
+    questionStats,
+  }), [
+    questionBank,
+    questionStats,
+    syntaxAndroidSamplesEnabled,
+    syntaxLanguage,
+    syntaxMistakesOnly,
+    syntaxTopicIds,
+    syntaxTrapRoundOnly,
+  ]);
+  const syntaxFlashcards = useMemo(() => syntaxReference.flatMap((section) => (
+    syntaxTopicIds.includes(section.id)
+      ? section.concepts.flatMap((concept) => (syntaxLanguage === 'both'
+        ? (['kotlin', 'java'] as const).flatMap((language) => concept.rows[language].map((row) => ({
+          section,
+          concept,
+          language,
+          row,
+        })))
+        : concept.rows[syntaxLanguage].map((row) => ({ section, concept, language: syntaxLanguage, row }))))
+      : []
+  )).slice(0, 5), [syntaxLanguage, syntaxTopicIds]);
   const hasProgramQuestions = availablePrompts.some(isProgramInterviewPrompt);
   const revisionQuestions = useMemo(() => questionBank.map((question) => ({
     id: question.id,
@@ -194,12 +251,32 @@ export default function MobileInterview() {
     window.history.pushState({}, '', url);
   };
 
+  const updateSyntaxMode = (enabled: boolean, addHistoryEntry = true) => {
+    if (enabled && session?.status === 'running') {
+      if (!window.confirm('Enter Syntax Drill? The current interview will be paused and kept for later.')) return;
+      const paused = pauseMobileInterviewSession(session);
+      try {
+        saveMobileInterviewSession(localStorage, paused);
+        setSession(paused);
+      } catch {
+        setStorageError('The interview could not be saved. Stay on this screen and try again.');
+        return;
+      }
+    }
+    setLearnMode(false);
+    setScreen(enabled ? 'syntax' : 'home');
+    const url = new URL(window.location.href);
+    if (enabled) url.searchParams.set('mode', 'syntax');
+    else url.searchParams.delete('mode');
+    window.history[addHistoryEntry ? 'pushState' : 'replaceState']({}, '', url);
+  };
+
   useEffect(() => {
     const onPopState = () => {
       const mode = new URLSearchParams(window.location.search).get('mode');
       const nextLearnMode = mode === 'learn';
       setLearnMode(nextLearnMode);
-      setScreen(mode === 'revision' ? 'revision' : 'home');
+      setScreen(mode === 'revision' ? 'revision' : mode === 'syntax' ? 'syntax' : 'home');
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -389,6 +466,21 @@ export default function MobileInterview() {
   }, [screen]);
 
   const currentPrompt = session?.prompts[session.activeIndex];
+  const currentBankQuestion = currentPrompt
+    ? questionBank.find((question) => question.id === currentPrompt.id)
+    : undefined;
+  const currentSyntaxQuestion = currentPrompt ? getSyntaxQuestionById(currentPrompt.id) : undefined;
+  const currentPromptIsMcq = currentPrompt?.kind === 'mcq' || currentBankQuestion?.kind === 'mcq';
+  const currentPromptText = currentBankQuestion?.kind === 'mcq'
+    ? currentBankQuestion?.text ?? currentPrompt?.text ?? ''
+    : currentPrompt?.text ?? '';
+  const currentPromptOptions = currentPrompt?.options
+    ?? currentBankQuestion?.options
+    ?? currentSyntaxQuestion?.options.map(({ id, text }) => ({ id, text }));
+  const currentSyntaxAnswerCard = currentSyntaxQuestion ? buildSyntaxAnswerCard(currentSyntaxQuestion) : undefined;
+  const currentSyntaxReferenceGroups = currentSyntaxAnswerCard
+    ? groupSyntaxReferenceRows(currentSyntaxAnswerCard.referenceRows)
+    : [];
   const recordQuestionStat = useCallback((
     sessionId: string,
     promptId: string,
@@ -625,12 +717,64 @@ export default function MobileInterview() {
     setScreen('session');
   };
 
+  const beginSyntaxSession = () => {
+    if (session && session.status !== 'finished'
+      && !window.confirm('Starting a Syntax Drill will replace the saved session in progress. Continue?')) return;
+    const roundQuestions = buildSyntaxQuizRound(
+      availableSyntaxQuestions,
+      syntaxRoundSize === 'all' ? availableSyntaxQuestions.length : Number(syntaxRoundSize),
+    );
+    const roundPrompts = roundQuestions.map(toMobilePrompt);
+    if (roundPrompts.length === 0) {
+      setStorageError(syntaxMistakesOnly
+        ? 'No Syntax Drill mistakes match these filters yet. Turn off Mistakes only or try another topic.'
+        : 'No questions match these Syntax Drill choices. Select another topic or include Android samples.');
+      return;
+    }
+    const title = `Syntax Drill · ${syntaxLanguage === 'both' ? 'Kotlin + Java' : syntaxLanguage === 'kotlin' ? 'Kotlin' : 'Java'}`;
+    setStorageError('');
+    setSession(createMobileInterviewSession(
+      roundPrompts,
+      syntaxLanguage === 'kotlin' ? 'kotlin' : 'mixed',
+      0,
+      Date.now(),
+      {
+        title,
+        setIds: [...new Set(roundPrompts.map((prompt) => prompt.checklistId))],
+        mode: 'syntax',
+        ...(syntaxTimerEnabled
+          ? {
+              questionTimeLimitSeconds: syntaxTimeLimitSeconds,
+              programQuestionTimeLimitSeconds: programQuestionTimeLimitSeconds || 900,
+            }
+          : { untimed: true }),
+      },
+    ));
+    setImportantOnly(false);
+    setFeedback(null);
+    setScreen('session');
+  };
+
   const updatePrompt = useCallback((promptId: string, update: Partial<MobileInterviewPrompt>) => {
     setSession((current) => current && ({
       ...current,
       prompts: current.prompts.map((prompt) => prompt.id === promptId ? { ...prompt, ...update } : prompt),
     }));
   }, []);
+
+  const insertAndroidSymbol = (symbol: string) => {
+    const textarea = androidCodeTextareaRef.current;
+    if (!currentPrompt || !textarea) return;
+    const value = currentPrompt.answerText ?? '';
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const nextValue = `${value.slice(0, start)}${symbol}${value.slice(end)}`;
+    updatePrompt(currentPrompt.id, { answerText: nextValue });
+    requestAnimationFrame(() => {
+      textarea.focus();
+      textarea.setSelectionRange(start + symbol.length, start + symbol.length);
+    });
+  };
 
   const submitAnswer = () => {
     if (!session || !currentPrompt || session.status !== 'running') return;
@@ -702,7 +846,8 @@ export default function MobileInterview() {
       return;
     }
     const submittedAnswer = currentPrompt.answerText ?? currentPrompt.note;
-    if ((session.mode === 'learn' || session.mode === 'revision') && currentPrompt.kind !== 'mcq' && !submittedAnswer.trim()) {
+    if ((session.mode === 'learn' || session.mode === 'revision' || session.mode === 'syntax')
+      && !currentPromptIsMcq && !submittedAnswer.trim()) {
       const remainingSeconds = session.untimed
         ? currentPrompt.remainingSeconds
         : getMobileInterviewRemainingSeconds(session, now);
@@ -715,8 +860,11 @@ export default function MobileInterview() {
       });
       return;
     }
-    const result: 'correct' | 'incorrect' | 'submitted' = currentPrompt.kind === 'mcq'
-      ? currentPrompt.selectedOptionId === currentPrompt.correctOptionId ? 'correct' : 'incorrect'
+    const correctOptionId = currentPrompt.correctOptionId
+      ?? currentBankQuestion?.correctOptionId
+      ?? currentSyntaxQuestion?.correctOptionId;
+    const result: 'correct' | 'incorrect' | 'submitted' = currentPromptIsMcq
+      ? currentPrompt.selectedOptionId === correctOptionId ? 'correct' : 'incorrect'
       : 'submitted';
     recordQuestionStat(session.id, currentPrompt.id, recordMobileInterviewQuestionAttendance, 'question attendance statistics');
     if (result !== 'submitted') {
@@ -731,15 +879,41 @@ export default function MobileInterview() {
     const answeredSession = {
       ...session,
       prompts: session.prompts.map((prompt, index) => index === session.activeIndex
-        ? { ...prompt, answered: true, skipped: false, answerResult: result === 'submitted' ? undefined : result }
+        ? {
+            ...prompt,
+            answered: true,
+            skipped: false,
+            answerResult: result === 'submitted' ? undefined : result,
+            ...(session.mode === 'syntax' && result !== 'submitted' ? { referenceRevealed: true } : {}),
+          }
         : prompt),
     };
     setSession(pauseMobileInterviewSession(answeredSession, now));
     setFeedback({
       promptId: currentPrompt.id,
       result,
-      reveal: false,
-      answerViewed: (session.mode === 'learn' || session.mode === 'revision') && result === 'submitted',
+      reveal: session.mode === 'syntax' && result !== 'submitted',
+      answerViewed: session.mode === 'syntax' && result !== 'submitted'
+        || (session.mode === 'learn' || session.mode === 'revision') && result === 'submitted',
+    });
+  };
+
+  const revealSyntaxAnswer = () => {
+    if (!session || session.mode !== 'syntax' || !currentPrompt || session.status !== 'running') return;
+    recordQuestionStat(session.id, currentPrompt.id, recordMobileInterviewQuestionSkipped, 'skipped-question statistics');
+    recordRevisionAssessment(session.id, currentPrompt.id, 'skipped');
+    const revealedSession = {
+      ...session,
+      prompts: session.prompts.map((prompt, index) => index === session.activeIndex
+        ? { ...prompt, answered: false, skipped: true, referenceRevealed: true }
+        : prompt),
+    };
+    setSession(pauseMobileInterviewSession(revealedSession));
+    setFeedback({
+      promptId: currentPrompt.id,
+      result: 'submitted',
+      reveal: true,
+      answerViewed: true,
     });
   };
 
@@ -770,6 +944,11 @@ export default function MobileInterview() {
   const continueAfterFeedback = () => {
     if (!feedback) return;
     if (session?.mode === 'revision' && feedback.result === 'submitted') {
+      recordQuestionStat(session.id, feedback.promptId, recordMobileInterviewQuestionSkipped, 'skipped-question statistics');
+      recordRevisionAssessment(session.id, feedback.promptId, 'skipped');
+      updatePrompt(feedback.promptId, { answered: false, skipped: true, answerResult: undefined });
+    } else if (session?.mode === 'syntax' && feedback.result === 'submitted'
+      && currentPrompt?.syntaxPractice?.type === 'android-code') {
       recordQuestionStat(session.id, feedback.promptId, recordMobileInterviewQuestionSkipped, 'skipped-question statistics');
       recordRevisionAssessment(session.id, feedback.promptId, 'skipped');
       updatePrompt(feedback.promptId, { answered: false, skipped: true, answerResult: undefined });
@@ -827,10 +1006,10 @@ export default function MobileInterview() {
   }, []);
 
   useEffect(() => {
-    if (!feedback || feedback.answerViewed || currentPrompt?.kind === 'coding') return undefined;
+    if (!feedback || feedback.answerViewed || currentPrompt?.kind === 'coding' || session?.mode === 'syntax') return undefined;
     const timeout = window.setTimeout(() => advanceAfterFeedback(feedback.promptId), 3000);
     return () => window.clearTimeout(timeout);
-  }, [feedback?.promptId, feedback?.answerViewed, currentPrompt?.kind, advanceAfterFeedback]);
+  }, [feedback?.promptId, feedback?.answerViewed, currentPrompt?.kind, session?.mode, advanceAfterFeedback]);
 
   const moveTo = (index: number) => {
     if (!session) return;
@@ -857,7 +1036,7 @@ export default function MobileInterview() {
   };
 
   const exitSession = () => {
-    const flowName = session?.mode === 'revision' ? 'revision' : 'interview';
+    const flowName = session?.mode === 'revision' ? 'revision' : session?.mode === 'syntax' ? 'Syntax Drill' : 'interview';
     if (session?.status === 'running' && !window.confirm(`Pause this ${flowName} and return to the Mobile Interview landing page?`)) return;
     if (session?.status === 'running') {
       const paused = pauseMobileInterviewSession(session);
@@ -871,17 +1050,17 @@ export default function MobileInterview() {
     }
     setFeedback(null);
     if (session?.mode === 'learn') setLearnResumeTrackId('');
-    setScreen(session?.mode === 'revision' ? 'revision' : 'home');
+    setScreen(session?.mode === 'revision' ? 'revision' : session?.mode === 'syntax' ? 'syntax' : 'home');
   };
 
   const abortSession = () => {
-    const flowName = session?.mode === 'revision' ? 'revision' : 'interview';
+    const flowName = session?.mode === 'revision' ? 'revision' : session?.mode === 'syntax' ? 'Syntax Drill' : 'interview';
     if (!session || !window.confirm(`Abort this ${flowName}? Your current answers and this attempt will be discarded, and it will not appear in History.`)) return;
     setSession(null);
     if (session.mode === 'learn') setLearnResumeTrackId('');
     setFeedback(null);
     setImportantOnly(false);
-    setScreen(session.mode === 'revision' ? 'revision' : 'home');
+    setScreen(session.mode === 'revision' ? 'revision' : session.mode === 'syntax' ? 'syntax' : 'home');
   };
 
   const discardSession = () => {
@@ -889,15 +1068,15 @@ export default function MobileInterview() {
     setSession(null);
     setFeedback(null);
     setImportantOnly(false);
-    setScreen(session?.mode === 'revision' ? 'revision' : 'practice');
+    setScreen(session?.mode === 'revision' ? 'revision' : session?.mode === 'syntax' ? 'syntax' : 'practice');
   };
 
   const finishSessionEarly = () => {
-    const flowName = session?.mode === 'revision' ? 'revision' : 'interview';
+    const flowName = session?.mode === 'revision' ? 'revision' : session?.mode === 'syntax' ? 'Syntax Drill' : 'interview';
     if (!session || !window.confirm(`End this ${flowName} now and open the recap?`)) return;
     let sessionToFinish = session;
     const prompt = session.prompts[session.activeIndex];
-    if (session.mode === 'revision' && prompt && !prompt.skipped && !prompt.answerResult) {
+    if ((session.mode === 'revision' || session.mode === 'syntax') && prompt && !prompt.skipped && !prompt.answerResult) {
       recordQuestionStat(session.id, prompt.id, recordMobileInterviewQuestionSkipped, 'skipped-question statistics');
       recordRevisionAssessment(session.id, prompt.id, 'skipped');
       sessionToFinish = {
@@ -917,7 +1096,7 @@ export default function MobileInterview() {
     if (session?.status === 'finished') setSession(null);
     if (finishedLearnTrackId) setLearnResumeTrackId(finishedLearnTrackId);
     setLearnResumeStageId('');
-    setScreen(finishedMode === 'revision' ? 'revision' : 'home');
+    setScreen(finishedMode === 'revision' ? 'revision' : finishedMode === 'syntax' ? 'syntax' : 'home');
   };
 
   const removeSchedule = (scheduleId: string) => {
@@ -1009,7 +1188,9 @@ export default function MobileInterview() {
   const visibleHistory = allHistory.filter((entry) => historyFilter === 'all'
     || (historyFilter === 'revision'
       ? entry.mode === 'revision'
-      : historyFilter === 'learn' ? entry.mode === 'learn' : entry.mode !== 'learn' && entry.mode !== 'revision'));
+      : historyFilter === 'syntax'
+        ? entry.mode === 'syntax'
+        : historyFilter === 'learn' ? entry.mode === 'learn' : entry.mode !== 'learn' && entry.mode !== 'revision' && entry.mode !== 'syntax'));
   const toggleCategory = (categoryId: string, checked: boolean) => {
     const nextCategoryIds = checked
       ? [...new Set([...selectedSetIds, categoryId])]
@@ -1309,12 +1490,125 @@ export default function MobileInterview() {
     );
   }
 
+  if (screen === 'syntax') {
+    return (
+      <section className="mobile-interview mobile-interview-setup mobile-syntax-setup">
+        <header className="mobile-interview-top mobile-interview-page-heading">
+          <button className="mobile-interview-back" type="button" onClick={() => updateSyntaxMode(false)} aria-label="Return to Mobile Interview home">‹</button>
+          <div><span className="mobile-interview-kicker">Coding-round recall</span><h2>Syntax Drill</h2></div>
+        </header>
+        {session?.mode === 'syntax' && session.status !== 'finished' && (
+          <section className="mobile-interview-resume-card">
+            <div><span className="mobile-interview-kicker">{session.status === 'paused' ? 'Syntax Drill paused' : 'Syntax Drill in progress'}</span>
+              <p>Question {session.activeIndex + 1} of {session.prompts.length}</p></div>
+            <button type="button" className="primary-button" onClick={() => {
+              if (session.status === 'paused') setSession(resumeMobileInterviewSession(session));
+              setScreen('session');
+            }}>Continue Syntax Drill</button>
+          </section>
+        )}
+        <div className="mobile-interview-setup-card">
+          <fieldset className="mobile-syntax-choice-group">
+            <legend>Language</legend>
+            {(['kotlin', 'java', 'both'] as const).map((language) => (
+              <label key={language} className={syntaxLanguage === language ? 'selected' : ''}>
+                <input type="radio" name="syntax-language" checked={syntaxLanguage === language} onChange={() => setSyntaxLanguage(language)} />
+                <span>{language === 'both' ? 'Kotlin + Java' : language === 'kotlin' ? 'Kotlin' : 'Java'}</span>
+              </label>
+            ))}
+          </fieldset>
+          <fieldset className="mobile-syntax-choice-group mobile-syntax-topic-group">
+            <legend>Syntax topics</legend>
+            {syntaxReference.map((section) => (
+              <label key={section.id} className="mobile-syntax-topic-option">
+                <input type="checkbox" checked={syntaxTopicIds.includes(section.id)} onChange={(event) => setSyntaxTopicIds((current) => event.target.checked
+                  ? [...new Set([...current, section.id])]
+                  : current.filter((id) => id !== section.id))} />
+                <span>{section.title}</span>
+              </label>
+            ))}
+          </fieldset>
+          <section className="mobile-syntax-mnemonics" aria-label="Syntax memory cues">
+            <h3>Memory cues</h3>
+            {syntaxReference.filter((section) => syntaxTopicIds.includes(section.id)).map((section) => (
+              <p key={section.id}><strong>{section.title}:</strong> {syntaxLanguage === 'both'
+                ? `Kotlin — ${syntaxGroupMnemonics[section.id]?.kotlin ?? ''} Java — ${syntaxGroupMnemonics[section.id]?.java ?? ''}`
+                : syntaxGroupMnemonics[section.id]?.[syntaxLanguage]}</p>
+            ))}
+          </section>
+          <fieldset className="mobile-syntax-choice-group">
+            <legend>Questions</legend>
+            {([
+              ['10', '10'],
+              ['20', '20'],
+              ['all', 'All'],
+            ] as const).map(([count, label]) => (
+              <label key={count} className={syntaxRoundSize === count ? 'selected' : ''}>
+                <input type="radio" name="syntax-round-size" checked={syntaxRoundSize === count} onChange={() => setSyntaxRoundSize(count)} />
+                <span>{label}</span>
+              </label>
+            ))}
+          </fieldset>
+          <fieldset className="mobile-syntax-choice-group">
+            <legend>Timer</legend>
+            <label className={!syntaxTimerEnabled ? 'selected' : ''}>
+              <input type="radio" name="syntax-timer" checked={!syntaxTimerEnabled} onChange={() => setSyntaxTimerEnabled(false)} />
+              <span>Untimed</span>
+            </label>
+            {[30, 60, 120].map((seconds) => (
+              <label key={seconds} className={syntaxTimerEnabled && syntaxTimeLimitSeconds === seconds ? 'selected' : ''}>
+                <input type="radio" name="syntax-timer" checked={syntaxTimerEnabled && syntaxTimeLimitSeconds === seconds} onChange={() => {
+                  setSyntaxTimeLimitSeconds(seconds);
+                  setSyntaxTimerEnabled(true);
+                }} />
+                <span>{seconds} sec</span>
+              </label>
+            ))}
+          </fieldset>
+          <p className="mobile-syntax-timer-note">All Syntax Drill questions, including Android topics, are multiple choice and use the selected timer.</p>
+          <label className="mobile-interview-random-toggle">
+            <input type="checkbox" checked={syntaxTrapRoundOnly} onChange={(event) => setSyntaxTrapRoundOnly(event.target.checked)} />
+            <span><strong>Trap round only</strong><small>Practice commonly confused syntax such as String length and collection size.</small></span>
+          </label>
+          <label className="mobile-interview-random-toggle">
+            <input type="checkbox" checked={syntaxMistakesOnly} onChange={(event) => setSyntaxMistakesOnly(event.target.checked)} />
+            <span><strong>Mistakes only</strong><small>Bring back syntax you have previously marked wrong.</small></span>
+          </label>
+          <label className="mobile-interview-random-toggle">
+            <input type="checkbox" checked={syntaxAndroidSamplesEnabled} onChange={(event) => setSyntaxAndroidSamplesEnabled(event.target.checked)} />
+            <span><strong>Android code samples</strong><small>Kotlin MCQs with full reference samples and key parts to remember.</small></span>
+          </label>
+          <details className="mobile-syntax-flashcards">
+            <summary>Quick review · first five syntax cards</summary>
+            {syntaxFlashcards.map(({ section, concept, language, row }, index) => (
+              <details key={`${section.id}-${concept.id}-${language}-${index}`}>
+                <summary>{language === 'kotlin' ? 'Kotlin' : 'Java'} · {concept.title} · {row.useCase}</summary>
+                <pre><code>{row.syntax}{'\n'}{row.example}</code></pre>
+                {concept.note?.[language] && <p>{concept.note[language]}</p>}
+              </details>
+            ))}
+            {syntaxFlashcards.length === 0 && <p>Select at least one syntax topic to preview cards.</p>}
+          </details>
+          <div className="mobile-interview-available">
+            <strong>{availableSyntaxQuestions.length}</strong>
+            <span>{availableSyntaxQuestions.length === 1 ? 'question available' : 'questions available'} · all syntax questions are multiple choice</span>
+          </div>
+          {storageError && <p className="mobile-interview-storage-error" role="alert">{storageError}</p>}
+          <button className="primary-button mobile-interview-primary" type="button" onClick={beginSyntaxSession} disabled={availableSyntaxQuestions.length === 0}>
+            Start Syntax Drill
+          </button>
+          {availableSyntaxQuestions.length === 0 && <p className="mobile-interview-empty">Choose at least one topic, or turn off a filter that leaves no questions.</p>}
+        </div>
+      </section>
+    );
+  }
+
   if (screen === 'home') {
     return (
       <section className="mobile-interview mobile-interview-landing">
         {session && session.status !== 'finished' && (
           <section className="mobile-interview-resume-card">
-            <div><span className="mobile-interview-kicker">{session.mode === 'revision' ? session.status === 'paused' ? 'Revision paused' : 'Revision in progress' : session.status === 'paused' ? 'Interview paused' : 'Interview in progress'}</span><h3>{session.title ?? `${trackLabel(session.track)} interview`}</h3>
+            <div><span className="mobile-interview-kicker">{session.mode === 'revision' ? session.status === 'paused' ? 'Revision paused' : 'Revision in progress' : session.mode === 'syntax' ? session.status === 'paused' ? 'Syntax Drill paused' : 'Syntax Drill in progress' : session.status === 'paused' ? 'Interview paused' : 'Interview in progress'}</span><h3>{session.title ?? `${trackLabel(session.track)} interview`}</h3>
               <p>Section {getSessionSections(session).indexOf(session.prompts[session.activeIndex].sectionId) + 1} of {getSessionSections(session).length} · Question {session.activeIndex + 1} of {session.prompts.length}</p>
             </div>
             <div className="mobile-interview-resume-actions">
@@ -1326,8 +1620,8 @@ export default function MobileInterview() {
                   setSession(resumeMobileInterviewSession(session));
                 }
                 setScreen('session');
-              }}>{session.mode === 'learn' ? 'Continue Learn quiz' : session.mode === 'revision' ? 'Continue Smart Revision' : 'Continue last interview'}</button>
-              <button type="button" className="mobile-interview-abort" onClick={abortSession}>{session.mode === 'revision' ? 'Abort revision' : 'Abort interview'}</button>
+              }}>{session.mode === 'learn' ? 'Continue Learn quiz' : session.mode === 'revision' ? 'Continue Smart Revision' : session.mode === 'syntax' ? 'Continue Syntax Drill' : 'Continue last interview'}</button>
+              <button type="button" className="mobile-interview-abort" onClick={abortSession}>{session.mode === 'revision' ? 'Abort revision' : session.mode === 'syntax' ? 'Abort Syntax Drill' : 'Abort interview'}</button>
             </div>
           </section>
         )}
@@ -1342,6 +1636,10 @@ export default function MobileInterview() {
           <button type="button" className="mobile-interview-home-action" onClick={() => updateRevisionMode(true)}>
             <span className="mobile-interview-home-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.5 9A7 7 0 0 1 18 6l2 2M4 16l2 2a7 7 0 0 0 12.5-3" /></svg></span>
             <strong>Smart Revision{revisionSummary.dueNow > 0 && <small>{revisionSummary.dueNow}</small>}</strong>
+          </button>
+          <button type="button" className="mobile-interview-home-action" onClick={() => updateSyntaxMode(true)}>
+            <span className="mobile-interview-home-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" /></svg></span>
+            <strong>Syntax Drill</strong>
           </button>
           <button type="button" className="mobile-interview-home-action" onClick={() => setScreen('practice')}>
             <span className="mobile-interview-home-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></span><strong>New interview</strong>
@@ -1404,10 +1702,10 @@ export default function MobileInterview() {
             const answered = entry.prompts.filter((prompt) => prompt.answered).length;
             const skipped = entry.prompts.filter((prompt) => prompt.skipped).length;
             return <li key={entry.id}><details>
-              <summary><span><strong>{entry.mode === 'learn' ? `Learn · ${getLearnStageLabel(entry.stageId)}` : entry.mode === 'revision' ? `Revision · ${entry.title ?? 'Smart Revision'}` : entry.title ?? `${trackLabel(entry.track)} interview`}</strong><small>{formatAppDateTime(new Date(entry.finishedAt ?? entry.startedAt))} · {entry.prompts.length} questions</small></span><b>{answered} answered · {skipped} skipped</b></summary>
+              <summary><span><strong>{entry.mode === 'learn' ? `Learn · ${getLearnStageLabel(entry.stageId)}` : entry.mode === 'revision' ? `Revision · ${entry.title ?? 'Smart Revision'}` : entry.mode === 'syntax' ? entry.title ?? 'Syntax Drill' : entry.title ?? `${trackLabel(entry.track)} interview`}</strong><small>{formatAppDateTime(new Date(entry.finishedAt ?? entry.startedAt))} · {entry.prompts.length} questions</small></span><b>{answered} answered · {skipped} skipped</b></summary>
               <ol>{entry.prompts.map((prompt) => <li key={prompt.id}><strong>{prompt.text.split('\n')[0]}</strong>
                 <span>{prompt.answerResult === 'correct' ? 'Correct' : prompt.answerResult === 'incorrect' ? 'Review' : prompt.timeExpired ? 'Timed out' : prompt.skipped ? 'Skipped' : prompt.answered ? 'Submitted' : 'Not answered'}</span>
-                {(prompt.answerText || prompt.note) && <p>Your answer: {prompt.answerText || prompt.note}</p>}</li>)}</ol>
+                {getSubmittedPromptAnswer(prompt) && <p>Your answer: {getSubmittedPromptAnswer(prompt)}</p>}</li>)}</ol>
             </details></li>;
           })}</ol>}
         {storageError && <p className="mobile-interview-storage-error" role="alert">{storageError}</p>}
@@ -1438,12 +1736,12 @@ export default function MobileInterview() {
             return (
               <li key={entry.id}>
                 <details>
-                  <summary><span><strong>{entry.mode === 'learn' ? `Learn · ${getLearnStageLabel(entry.stageId)}` : entry.mode === 'revision' ? `Revision · ${entry.title ?? 'Smart Revision'}` : entry.title ?? `${trackLabel(entry.track)} interview`}</strong><small>{entry.status !== 'finished' ? 'In progress · ' : ''}{formatAppDateTime(new Date(entry.finishedAt ?? entry.startedAt))} · {entry.prompts.length} questions</small></span><b>{answered} answered · {skipped} skipped</b></summary>
+                  <summary><span><strong>{entry.mode === 'learn' ? `Learn · ${getLearnStageLabel(entry.stageId)}` : entry.mode === 'revision' ? `Revision · ${entry.title ?? 'Smart Revision'}` : entry.mode === 'syntax' ? entry.title ?? 'Syntax Drill' : entry.title ?? `${trackLabel(entry.track)} interview`}</strong><small>{entry.status !== 'finished' ? 'In progress · ' : ''}{formatAppDateTime(new Date(entry.finishedAt ?? entry.startedAt))} · {entry.prompts.length} questions</small></span><b>{answered} answered · {skipped} skipped</b></summary>
                   <ol>{entry.prompts.map((prompt) => (
                     <li key={prompt.id}>
                       <strong>{prompt.text.split('\n')[0]}</strong>
                       <span>{prompt.answerResult === 'correct' ? 'Correct' : prompt.answerResult === 'incorrect' ? 'Review' : prompt.timeExpired ? 'Timed out' : prompt.skipped ? 'Skipped' : prompt.answered ? 'Submitted' : 'Not answered'}</span>
-                      {(prompt.answerText || prompt.note) && <p>Your answer: {prompt.answerText || prompt.note}</p>}
+                      {getSubmittedPromptAnswer(prompt) && <p>Your answer: {getSubmittedPromptAnswer(prompt)}</p>}
                     </li>
                   ))}</ol>
                 </details>
@@ -1504,12 +1802,12 @@ export default function MobileInterview() {
           <button className="mobile-interview-back mobile-interview-recap-back" type="button" onClick={returnToHome} aria-label={session.mode === 'learn' ? 'Back to Learn stages' : session.mode === 'revision' ? 'Back to Smart Revision' : 'Return to Mobile Interview home'}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7 7-7-7 7-7" /></svg>
           </button>
-          <div><span className="mobile-interview-kicker">{session.mode === 'learn' ? 'Learn quiz complete' : session.mode === 'revision' ? 'Revision complete' : 'Interview complete'}</span><h2>{session.mode === 'learn' ? 'Quiz recap' : session.mode === 'revision' ? 'Revision recap' : session.title ?? `${trackLabel(session.track)} interview`}</h2></div>
+          <div><span className="mobile-interview-kicker">{session.mode === 'learn' ? 'Learn quiz complete' : session.mode === 'revision' ? 'Revision complete' : session.mode === 'syntax' ? 'Syntax Drill complete' : 'Interview complete'}</span><h2>{session.mode === 'learn' ? 'Quiz recap' : session.mode === 'revision' ? 'Revision recap' : session.mode === 'syntax' ? 'Syntax Drill recap' : session.title ?? `${trackLabel(session.track)} interview`}</h2></div>
           {session.mode !== 'learn' && <button className="mobile-interview-text-button" type="button" onClick={() => setShowHistory(true)}>History</button>}
         </header>
         <section className="mobile-interview-recap-card">
           <p className="mobile-interview-kicker">{session.finishedAt ? formatAppDateTime(new Date(session.finishedAt)) : 'Completed'}</p>
-          <h3>{session.mode === 'learn' ? `${getLearnStageLabel(session.stageId)} recap` : session.mode === 'revision' ? 'Revision recap' : 'Interview recap'}</h3>
+          <h3>{session.mode === 'learn' ? `${getLearnStageLabel(session.stageId)} recap` : session.mode === 'revision' ? 'Revision recap' : session.mode === 'syntax' ? 'Syntax Drill recap' : 'Interview recap'}</h3>
           <div className="mobile-interview-stats">
             <div><strong>{session.mode === 'learn' ? 1 : getSessionSections(session).length}</strong><span>{session.mode === 'learn' ? 'stage' : 'sections'}</span></div>
             <div><strong>{learnAnsweredCount}</strong><span>answered</span></div>
@@ -1557,16 +1855,19 @@ export default function MobileInterview() {
               <p>{prompt.text}</p>
               {(prompt.answerText || prompt.note) ? <blockquote>{prompt.answerText || prompt.note}</blockquote>
                 : session.mode === 'learn' && (prompt.skipped || isBlankLearnAnswer(prompt)) && <p className="mobile-interview-recap-empty-answer">No answer submitted.</p>}
+              {prompt.selectedOptionId && prompt.options?.find((option) => option.id === prompt.selectedOptionId)
+                && <blockquote>{prompt.options.find((option) => option.id === prompt.selectedOptionId)?.text}</blockquote>}
               {session.mode === 'learn' && (prompt.answerResult === 'incorrect' || prompt.skipped || isBlankLearnAnswer(prompt))
                 && <div className="mobile-interview-recap-reference"><strong>Reference answer</strong><p>{getReferenceAnswer(prompt)}</p></div>}
+              {session.mode === 'syntax' && <details className="mobile-syntax-recap-answer"><summary>Show reference answer</summary><pre>{getReferenceAnswer(prompt)}</pre></details>}
               {prompt.referenceRevealed && <small>Reference answer viewed.</small>}
             </li>
           ))}
           {prompts.length === 0 && <li className="mobile-interview-empty">No questions were marked important.</li>}
         </ol>
         {session.mode !== 'learn' && <div className="mobile-interview-recap-actions">
-          <button className="primary-button mobile-interview-primary" type="button" onClick={discardSession}>{session.mode === 'revision' ? 'Start another revision' : 'Start another interview'}</button>
-          <button className="secondary-button" type="button" onClick={returnToHome}>{session.mode === 'revision' ? 'Smart Revision' : 'Mobile Interview home'}</button>
+          <button className="primary-button mobile-interview-primary" type="button" onClick={discardSession}>{session.mode === 'revision' ? 'Start another revision' : session.mode === 'syntax' ? 'Start another Syntax Drill' : 'Start another interview'}</button>
+          <button className="secondary-button" type="button" onClick={returnToHome}>{session.mode === 'revision' ? 'Smart Revision' : session.mode === 'syntax' ? 'Syntax Drill' : 'Mobile Interview home'}</button>
         </div>}
         {session.mode !== 'learn' && renderHistoryDialog()}
       </section>
@@ -1574,7 +1875,7 @@ export default function MobileInterview() {
   }
 
   if (session && currentPrompt && screen === 'session') {
-    const flowName = session.mode === 'revision' ? 'revision' : 'interview';
+    const flowName = session.mode === 'revision' ? 'revision' : session.mode === 'syntax' ? 'Syntax Drill' : 'interview';
     const sectionIds = getSessionSections(session);
     const currentSectionIndex = sectionIds.indexOf(currentPrompt.sectionId);
     const bankQuestion = questionBank.find((question) => question.id === currentPrompt.id);
@@ -1597,7 +1898,7 @@ export default function MobileInterview() {
     return (
       <section className={`mobile-interview mobile-interview-active${codingActive ? ' mobile-interview-coding-active' : ''}${codingActive && codingKeyboardOpen ? ' coding-keyboard-open' : ''}`}>
         <header className="mobile-interview-top">
-          <button className="mobile-interview-back mobile-interview-recap-back" type="button" onClick={exitSession} aria-label={`Pause and return to ${session.mode === 'revision' ? 'Smart Revision' : 'Mobile Interview home'}`}>
+          <button className="mobile-interview-back mobile-interview-recap-back" type="button" onClick={exitSession} aria-label={`Pause and return to ${session.mode === 'revision' ? 'Smart Revision' : session.mode === 'syntax' ? 'Syntax Drill' : 'Mobile Interview home'}`}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7 7-7-7 7-7" /></svg>
           </button>
           <div><span className="mobile-interview-kicker">{session.title ?? `${trackLabel(session.track)} interview`}</span><h2>{currentPrompt.sectionTitle}</h2></div>
@@ -1613,14 +1914,16 @@ export default function MobileInterview() {
           {revisionRecord.autoPromoted && <small className="mobile-revision-auto-label">Auto-promoted after repeated mistakes</small>}
         </div>
         <div className="mobile-interview-section-progress">
-          <strong>Section {currentSectionIndex + 1} of {sectionIds.length}</strong>
+          <strong>{session.mode === 'syntax'
+            ? `Stage ${Math.floor(session.activeIndex / 5) + 1} · Question ${session.activeIndex % 5 + 1} of ${Math.min(5, session.prompts.length - Math.floor(session.activeIndex / 5) * 5)}`
+            : `Section ${currentSectionIndex + 1} of ${sectionIds.length}`}</strong>
           <span>{currentPrompt.sectionTitle}</span>
           <small>Question {session.activeIndex + 1} of {session.prompts.length}</small>
         </div>
         <div
           className="mobile-interview-round-progress"
           role="progressbar"
-          aria-label={session.mode === 'revision' ? 'Revision progress' : 'Interview round progress'}
+          aria-label={session.mode === 'revision' ? 'Revision progress' : session.mode === 'syntax' ? 'Syntax Drill progress' : 'Interview round progress'}
           aria-valuenow={session.activeIndex + 1}
           aria-valuemin={0}
           aria-valuemax={session.prompts.length}
@@ -1699,54 +2002,75 @@ export default function MobileInterview() {
           <article className="mobile-interview-prompt">
             {currentPrompt.priority === 'high' && <div className="mobile-interview-prompt-meta"><strong>High priority</strong></div>}
             <h3
-              onPointerDown={(event) => startQuestionLongPress(event, currentPrompt.text)}
+              onPointerDown={(event) => startQuestionLongPress(event, currentPromptText)}
               onPointerUp={cancelQuestionLongPress}
               onPointerCancel={cancelQuestionLongPress}
               onPointerLeave={cancelQuestionLongPress}
               onPointerMove={moveQuestionLongPress}
-              onContextMenu={(event) => handleQuestionContextMenu(event, currentPrompt.text)}
+              onContextMenu={(event) => handleQuestionContextMenu(event, currentPromptText)}
             >
-              {currentPrompt.text.split('\n').map((line, index) => <span key={index}>{line}{index < currentPrompt.text.split('\n').length - 1 && <br />}</span>)}
+              {currentPromptText.split('\n').map((line, index) => <span key={index}>{line}{index < currentPromptText.split('\n').length - 1 && <br />}</span>)}
             </h3>
             <span className="mobile-interview-sr-only" aria-live="polite">
               {copyNotice}
             </span>
             {currentPrompt.starterCode && <pre className="mobile-interview-code"><code>{currentPrompt.starterCode}</code></pre>}
-            {currentPrompt.kind === 'mcq' && (
+            {currentPromptIsMcq && (
               <fieldset className="mobile-interview-options" disabled={session.status === 'paused'}>
                 <legend>Choose one answer</legend>
-                {currentPrompt.options?.map((option) => (
+                {currentPromptOptions?.map((option) => (
                   <label key={option.id} className={currentPrompt.selectedOptionId === option.id ? 'selected' : ''}>
                     <input type="radio" name={`answer-${currentPrompt.id}`} value={option.id} checked={currentPrompt.selectedOptionId === option.id} onChange={() => updatePrompt(currentPrompt.id, { selectedOptionId: option.id })} />
-                    <span>{option.text}</span>
+                    <span className={currentSyntaxQuestion?.options.find((authoredOption) => authoredOption.id === option.id)?.isCode
+                      ? 'mobile-syntax-option-code'
+                      : undefined}
+                    >{option.text}</span>
                   </label>
                 ))}
               </fieldset>
             )}
-            <label className="mobile-interview-note">
-              <span className="mobile-interview-sr-only">{currentPrompt.kind === 'coding' ? 'Your code answer' : 'Your answer'}</span>
-              <textarea
-                rows={5}
-                value={currentPrompt.answerText ?? currentPrompt.note}
-                onChange={(event) => updatePrompt(currentPrompt.id, { answerText: event.target.value })}
-                placeholder={currentPrompt.kind === 'coding' ? 'Write your solution…' : 'Answer in your own words (or aloud)…'}
-                disabled={session.status === 'paused'}
-              />
-            </label>
+            {!currentPromptIsMcq && (
+              <>
+                <label className="mobile-interview-note">
+                  <span className="mobile-interview-sr-only">{currentPrompt.kind === 'coding' ? 'Your code answer' : 'Your answer'}</span>
+                  <textarea
+                    ref={currentPrompt.kind === 'syntax-code' ? androidCodeTextareaRef : undefined}
+                    rows={currentPrompt.kind === 'syntax-code' ? 14 : 5}
+                    value={currentPrompt.answerText ?? currentPrompt.note}
+                    onChange={(event) => updatePrompt(currentPrompt.id, { answerText: event.target.value })}
+                    placeholder={currentPrompt.kind === 'coding' ? 'Write your solution…' : currentPrompt.kind === 'syntax-code' ? 'Write the Android code sample…' : currentPrompt.syntaxPractice?.type === 'fill-blank' ? 'Type the missing syntax…' : 'Answer in your own words (or aloud)…'}
+                    className={currentPrompt.kind === 'syntax-code' ? 'mobile-syntax-code-editor' : undefined}
+                    disabled={session.status === 'paused'}
+                  />
+                </label>
+                {currentPrompt.kind === 'syntax-code' && (
+                  <div className="mobile-syntax-symbol-bar" role="group" aria-label="Code symbols">
+                    {['{', '}', '(', ')', '[', ']', '.', ':', '->', '=>', ';'].map((symbol) => (
+                      <button type="button" key={symbol} onClick={() => insertAndroidSymbol(symbol)} disabled={session.status === 'paused'}>{symbol}</button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
             <div className="mobile-interview-prompt-tools">
               <button
                 className="primary-button mobile-interview-submit"
                 type="button"
-                disabled={session.status === 'paused' || (currentPrompt.kind === 'mcq' && !currentPrompt.selectedOptionId)}
+                disabled={session.status === 'paused' || (currentPromptIsMcq && !currentPrompt.selectedOptionId)}
                 onClick={submitAnswer}
               >
                 Submit
               </button>
+              {session.mode === 'syntax' && (
+                <button className="secondary-button" type="button" onClick={revealSyntaxAnswer} disabled={session.status === 'paused'}>
+                  Show answer
+                </button>
+              )}
             </div>
           </article>
         )}
         <footer className="mobile-interview-controls">
-          <div className={`mobile-interview-control-row${codingActive && session.status === 'paused' ? ' is-coding-paused' : ''}`} role="group" aria-label={session.mode === 'revision' ? 'Revision controls' : 'Interview controls'}>
+          <div className={`mobile-interview-control-row${codingActive && session.status === 'paused' ? ' is-coding-paused' : ''}`} role="group" aria-label={session.mode === 'revision' ? 'Revision controls' : session.mode === 'syntax' ? 'Syntax Drill controls' : 'Interview controls'}>
             <button className="secondary-button" type="button" aria-label="Previous question" title="Previous question" disabled={session.activeIndex === 0 || session.status === 'paused'} onClick={() => moveTo(session.activeIndex - 1)}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7" /></svg>
             </button>
@@ -1769,18 +2093,139 @@ export default function MobileInterview() {
           <div className={`mobile-interview-feedback-overlay ${feedback.result}`} role="dialog" aria-modal="true" aria-labelledby="mobile-feedback-title">
             <section className="mobile-interview-feedback-card">
               <span className="mobile-interview-feedback-icon" aria-hidden="true">{feedback.result === 'correct' ? '✓' : feedback.result === 'incorrect' ? '↻' : feedback.result === 'skipped' ? '↷' : '✓'}</span>
-              <p className="mobile-interview-kicker">{feedback.result === 'skipped' ? 'Skipped · no answer entered' : feedback.result === 'submitted' ? 'Response saved' : 'Answer checked'}</p>
-              <h2 id="mobile-feedback-title">{feedback.result === 'correct' ? 'Correct!' : feedback.result === 'incorrect' ? 'Keep practicing' : feedback.result === 'skipped' ? 'Question skipped' : 'Answer submitted'}</h2>
-              {currentPrompt.explanation && <p>{currentPrompt.explanation}</p>}
+              <p className="mobile-interview-kicker">{feedback.result === 'skipped' ? 'Skipped · no answer entered' : feedback.result === 'submitted' && session.mode === 'syntax' && currentPrompt.skipped ? 'Answer revealed · marked for review' : feedback.result === 'submitted' ? 'Response saved' : 'Answer checked'}</p>
+              <h2 id="mobile-feedback-title">{feedback.result === 'correct' ? 'Correct!' : feedback.result === 'incorrect' ? 'Keep practicing' : feedback.result === 'skipped' ? 'Question skipped' : session.mode === 'syntax' && currentPrompt.skipped ? 'Answer revealed' : 'Answer submitted'}</h2>
+              {(currentBankQuestion?.explanation ?? currentPrompt.explanation) && <p>{currentBankQuestion?.explanation ?? currentPrompt.explanation}</p>}
               {feedback.reveal && (
                 <div className="mobile-interview-feedback-source">
                   <section className="mobile-interview-feedback-question">
                     <h3>Question</h3>
-                    <p>{sourceQuestion?.prompt ?? currentPrompt.text}</p>
+                    <p>{sourceQuestion?.prompt ?? currentPromptText}</p>
                   </section>
                   <section className="mobile-interview-feedback-reference">
                     <h3>Answer</h3>
-                    {sourceQuestion
+                    {currentSyntaxQuestion && currentSyntaxAnswerCard ? (
+                      <div className="mobile-syntax-answer-card">
+                        <div className={`mobile-syntax-answer-status ${feedback.result === 'correct' ? 'is-correct' : feedback.result === 'incorrect' ? 'is-not-yet' : ''}`}>
+                          {feedback.result === 'correct'
+                            ? 'Correct'
+                            : feedback.result === 'incorrect'
+                              ? 'Not yet'
+                              : feedback.result === 'skipped'
+                                ? 'Answer revealed'
+                                : 'Compare with reference'}
+                        </div>
+                        {currentPrompt.syntaxPractice?.conceptTitle && <strong>{currentPrompt.syntaxPractice.conceptTitle}</strong>}
+                        <div>
+                          <small>{currentSyntaxQuestion.type === 'predict' ? 'Correct outcome' : 'Correct syntax'}</small>
+                          <pre className="mobile-syntax-correct-answer"><code>{currentSyntaxAnswerCard.correctAnswer.text}</code></pre>
+                        </div>
+                        <div>
+                          <small>Choices and explanations</small>
+                          <ul className="mobile-syntax-option-review">
+                            {currentSyntaxQuestion.options.map((option) => {
+                              const isCorrect = option.id === currentSyntaxQuestion.correctOptionId;
+                              const wasSelected = option.id === currentPrompt.selectedOptionId;
+                              return (
+                                <li
+                                  key={option.id}
+                                  className={`${isCorrect ? 'is-correct' : 'is-incorrect'}${wasSelected ? ' was-selected' : ''}`}
+                                >
+                                  <span className="mobile-syntax-option-mark" aria-label={isCorrect ? 'Correct answer' : 'Incorrect option'}>
+                                    {isCorrect ? '✓' : '×'}
+                                  </span>
+                                  <div>
+                                    {option.isCode ? <code>{option.text}</code> : <span>{option.text}</span>}
+                                    <p>{option.why}</p>
+                                  </div>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </div>
+                        {currentSyntaxReferenceGroups.length > 0 && (
+                          <div>
+                            <small>Kotlin vs Java</small>
+                            <div className="mobile-syntax-reference-groups">
+                              {currentSyntaxReferenceGroups.map((group) => (
+                                <div key={group.rowIndex} className="mobile-syntax-reference-pair">
+                                  {group.rows.map((row) => (
+                                    <article key={row.language}>
+                                      <strong>{row.language === 'kotlin' ? 'Kotlin' : 'Java'} · {row.useCase}</strong>
+                                      <pre><code>{row.syntax}</code></pre>
+                                      <small>Example</small>
+                                      <pre><code>{row.example}</code></pre>
+                                      {row.returnType !== 'Not specified' && <p><small>Returns</small> {row.returnType}</p>}
+                                      <a href={`?tab=syntax#syntax-row-${row.topicId}-${row.conceptId}-${row.language}-${row.rowIndex}`}>
+                                        Open in Syntax tab
+                                      </a>
+                                    </article>
+                                  ))}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        <p className="mobile-syntax-memory-tip"><strong>Remember:</strong> {currentSyntaxAnswerCard.remember}</p>
+                      </div>
+                    ) : currentPrompt.syntaxPractice ? (
+                      <div className="mobile-syntax-answer-card">
+                        {currentPrompt.syntaxPractice.conceptTitle && <strong>{currentPrompt.syntaxPractice.conceptTitle}</strong>}
+                        {currentPrompt.syntaxPractice.useCase && <p>{currentPrompt.syntaxPractice.useCase}</p>}
+                        {currentPrompt.syntaxPractice.syntax && <div><small>Syntax</small><pre><code>{currentPrompt.syntaxPractice.syntax}</code></pre></div>}
+                        {currentPrompt.syntaxPractice.returnType && <p><small>Return type</small> <code>{currentPrompt.syntaxPractice.returnType}</code></p>}
+                        {currentPrompt.syntaxPractice.pairedSyntax && <div className="mobile-syntax-answer-comparison">
+                          <p><strong>Kotlin</strong><code>{currentPrompt.syntaxPractice.language === 'kotlin' || currentPrompt.syntaxPractice.language === 'both' && currentPrompt.syntaxPractice.pairedLanguage === 'java' ? currentPrompt.syntaxPractice.syntax : currentPrompt.syntaxPractice.pairedSyntax}</code></p>
+                          <p><strong>Java</strong><code>{currentPrompt.syntaxPractice.language === 'java' || currentPrompt.syntaxPractice.language === 'both' && currentPrompt.syntaxPractice.pairedLanguage === 'kotlin' ? currentPrompt.syntaxPractice.syntax : currentPrompt.syntaxPractice.pairedSyntax}</code></p>
+                        </div>}
+                        {currentPrompt.syntaxPractice.example && (
+                          <div><small>{currentPrompt.syntaxPractice.type === 'android-code' ? 'Reference sample' : 'Example'}</small>
+                            <pre><code>{currentPrompt.syntaxPractice.example}</code></pre></div>
+                        )}
+                        {currentPrompt.syntaxPractice.type === 'android-code' && currentPrompt.syntaxPractice.keyParts?.length
+                          && <p><small>Key parts to remember</small> {currentPrompt.syntaxPractice.keyParts.join(' · ')}</p>}
+                        {currentPrompt.syntaxPractice.type === 'android-code' && (
+                          <div>
+                            <small>Choices</small>
+                            <ul className="mobile-syntax-option-review">
+                              {(currentPrompt.options ?? currentBankQuestion?.options ?? []).map((option) => {
+                                const isCorrect = option.id === (currentPrompt.correctOptionId ?? currentBankQuestion?.correctOptionId);
+                                const wasSelected = option.id === currentPrompt.selectedOptionId;
+                                return (
+                                  <li
+                                    key={option.id}
+                                    className={`${isCorrect ? 'is-correct' : 'is-incorrect'}${wasSelected ? ' was-selected' : ''}`}
+                                  >
+                                    <span className="mobile-syntax-option-mark" aria-label={isCorrect ? 'Correct answer' : 'Incorrect option'}>
+                                      {isCorrect ? '✓' : '×'}
+                                    </span>
+                                    <div>{option.text}</div>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </div>
+                        )}
+                        {currentPrompt.syntaxPractice.pairedExample && <div className="mobile-syntax-answer-comparison">
+                          <p><strong>Kotlin example</strong><code>{currentPrompt.syntaxPractice.language === 'kotlin' || currentPrompt.syntaxPractice.language === 'both' && currentPrompt.syntaxPractice.pairedLanguage === 'java' ? currentPrompt.syntaxPractice.example : currentPrompt.syntaxPractice.pairedExample}</code></p>
+                          <p><strong>Java example</strong><code>{currentPrompt.syntaxPractice.language === 'java' || currentPrompt.syntaxPractice.language === 'both' && currentPrompt.syntaxPractice.pairedLanguage === 'kotlin' ? currentPrompt.syntaxPractice.example : currentPrompt.syntaxPractice.pairedExample}</code></p>
+                        </div>}
+                        {currentPrompt.syntaxPractice.memoryTip && <p className="mobile-syntax-memory-tip"><strong>Remember:</strong> {currentPrompt.syntaxPractice.memoryTip}</p>}
+                        {currentPrompt.syntaxPractice.sectionId && currentPrompt.syntaxPractice.conceptId
+                          && currentPrompt.syntaxPractice.rowIndex !== undefined && (
+                          currentPrompt.syntaxPractice.language === 'both'
+                            ? <div className="mobile-syntax-answer-comparison">
+                                {(['kotlin', 'java'] as const).map((language) => <a
+                                  key={language}
+                                  href={`?tab=syntax#syntax-row-${currentPrompt.syntaxPractice?.sectionId}-${currentPrompt.syntaxPractice?.conceptId}-${language}-${currentPrompt.syntaxPractice?.rowIndex}`}
+                                >Open {language === 'kotlin' ? 'Kotlin' : 'Java'} row in the Syntax tab</a>)}
+                              </div>
+                            : <a href={`?tab=syntax#syntax-row-${currentPrompt.syntaxPractice.sectionId}-${currentPrompt.syntaxPractice.conceptId}-${currentPrompt.syntaxPractice.language}-${currentPrompt.syntaxPractice.rowIndex}`}>
+                                Open this row in the Syntax tab
+                              </a>
+                        )}
+                      </div>
+                    ) : sourceQuestion
                       ? <QuestionAnswer question={sourceQuestion} />
                       : <pre className="mobile-interview-feedback-answer">{getReferenceAnswer(currentPrompt)}</pre>}
                   </section>
@@ -1792,17 +2237,25 @@ export default function MobileInterview() {
               }}>
                 {feedback.reveal ? 'Hide answer' : 'View answer'}
               </button>
-              {(feedback.result !== 'skipped' && (feedback.reveal || ((session.mode === 'learn' || session.mode === 'revision') && feedback.result === 'submitted')))
-                && currentPrompt.kind !== 'mcq' && currentPrompt.kind !== 'coding' && (
+              {(feedback.result !== 'skipped' && (
+                feedback.reveal && session.mode !== 'syntax'
+                || ((session.mode === 'learn' || session.mode === 'revision') && feedback.result === 'submitted')
+                || (session.mode === 'syntax' && currentPrompt.syntaxPractice?.type === 'android-code' && feedback.result === 'submitted')
+              ))
+                && !currentPromptIsMcq && currentPrompt.kind !== 'coding' && (
                 <div className="mobile-interview-self-assessment" role="group" aria-label="Assess your answer">
                   <span>{feedback.result === 'submitted' ? 'How did you do?' : 'Your assessment'}</span>
-                  <button type="button" className={feedback.result === 'correct' ? 'is-selected' : ''} aria-pressed={feedback.result === 'correct'} onClick={() => assessShortAnswer('correct')}>Correct</button>
+                  <button type="button" className={feedback.result === 'correct' ? 'is-selected' : ''} aria-pressed={feedback.result === 'correct'} onClick={() => assessShortAnswer('correct')}>
+                    Correct
+                  </button>
                   <button type="button" className={feedback.result === 'incorrect' ? 'is-selected' : ''} aria-pressed={feedback.result === 'incorrect'} onClick={() => assessShortAnswer('incorrect')}>{session.mode === 'revision' ? 'Needs review' : 'Not yet'}</button>
                 </div>
               )}
               <button className="primary-button mobile-interview-primary" type="button" onClick={continueAfterFeedback}>
                 {session.mode === 'revision' && feedback.result === 'submitted'
                   ? session.activeIndex === session.prompts.length - 1 ? 'Skip rating & finish revision' : 'Skip rating & continue'
+                  : session.mode === 'syntax' && feedback.result === 'submitted'
+                    ? session.activeIndex === session.prompts.length - 1 ? 'Skip self-rating & finish' : 'Skip self-rating & continue'
                   : session.activeIndex === session.prompts.length - 1 ? `Finish ${flowName}` : 'Next question'}
               </button>
             </section>
@@ -1864,17 +2317,17 @@ function HistoryModeFilter({
   value,
   onChange,
 }: {
-  value: 'all' | 'interview' | 'learn' | 'revision';
-  onChange: (value: 'all' | 'interview' | 'learn' | 'revision') => void;
+  value: 'all' | 'interview' | 'learn' | 'revision' | 'syntax';
+  onChange: (value: 'all' | 'interview' | 'learn' | 'revision' | 'syntax') => void;
 }) {
   return <div className="mobile-interview-mode-filter" role="group" aria-label="Filter history">
-    {(['all', 'interview', 'learn', 'revision'] as const).map((filter) => <button
+    {(['all', 'interview', 'learn', 'revision', 'syntax'] as const).map((filter) => <button
       type="button"
       key={filter}
       className={value === filter ? 'active' : ''}
       aria-pressed={value === filter}
       onClick={() => onChange(filter)}
-    >{filter === 'all' ? 'All' : filter === 'learn' ? 'Learn' : filter === 'revision' ? 'Revision' : 'Interview'}</button>)}
+    >{filter === 'all' ? 'All' : filter === 'learn' ? 'Learn' : filter === 'revision' ? 'Revision' : filter === 'syntax' ? 'Syntax' : 'Interview'}</button>)}
   </div>;
 }
 
@@ -2073,6 +2526,13 @@ function shufflePrompts(prompts: MobileInterviewPrompt[]): MobileInterviewPrompt
 
 function toMobilePrompt(question: MobileBankQuestion): MobileInterviewPrompt {
   const isCoding = question.codingProblemId !== undefined || question.codingQuestion !== undefined;
+  const options = question.options?.map((option) => ({ ...option }));
+  if ((question.syntaxPractice?.type === 'mcq' || question.syntaxPractice?.type === 'android-code') && options) {
+    for (let index = options.length - 1; index > 0; index -= 1) {
+      const swapIndex = Math.floor(Math.random() * (index + 1));
+      [options[index], options[swapIndex]] = [options[swapIndex], options[index]];
+    }
+  }
   return {
     id: question.id,
     checklistId: question.setId,
@@ -2089,6 +2549,12 @@ function toMobilePrompt(question: MobileBankQuestion): MobileInterviewPrompt {
     referenceRevealed: false,
     note: '',
     referenceAnswer: question.answer,
+    ...(question.kind ? { kind: question.kind } : {}),
+    ...(question.starterCode ? { starterCode: question.starterCode } : {}),
+    ...(options ? { options } : {}),
+    ...(question.correctOptionId ? { correctOptionId: question.correctOptionId } : {}),
+    ...(question.explanation ? { explanation: question.explanation } : {}),
+    ...(question.syntaxPractice ? { syntaxPractice: question.syntaxPractice } : {}),
     ...(isCoding ? {
       kind: 'coding' as const,
       codingProblemId: question.codingProblemId,
@@ -2138,4 +2604,23 @@ function getReferenceAnswer(prompt: MobileInterviewPrompt): string {
   if (prompt.referenceAnswer) return prompt.referenceAnswer;
   if (prompt.referenceItems.length > 0) return prompt.referenceItems.map((item) => `• ${item.text}`).join('\n');
   return 'No reference answer is available for this question.';
+}
+
+function groupSyntaxReferenceRows(
+  rows: ReturnType<typeof buildSyntaxAnswerCard>['referenceRows'],
+): Array<{ rowIndex: number; rows: typeof rows }> {
+  return [...new Set(rows.map((row) => row.rowIndex))].map((rowIndex) => ({
+    rowIndex,
+    rows: (['kotlin', 'java'] as const).flatMap((language) => {
+      const row = rows.find((candidate) => candidate.rowIndex === rowIndex && candidate.language === language);
+      return row ? [row] : [];
+    }),
+  }));
+}
+
+function getSubmittedPromptAnswer(prompt: MobileInterviewPrompt): string {
+  return prompt.answerText?.trim()
+    || prompt.note.trim()
+    || prompt.options?.find((option) => option.id === prompt.selectedOptionId)?.text
+    || '';
 }

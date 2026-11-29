@@ -1,8 +1,14 @@
 import { interviewQuestions, type InterviewQuestion } from './interview-question-bank';
 import { getProblemExamples, getProblemSolutions, problems } from './roadmap';
 import { parseFragment, type DefaultTreeAdapterTypes } from 'parse5';
+import type { MobileSyntaxPractice } from '../engine/mobile-interview';
 
 export type MobileCodingLanguage = 'kotlin' | 'java';
+
+export interface MobileBankOption {
+  id: string;
+  text: string;
+}
 
 export interface MobileCodingExample {
   input: string;
@@ -36,6 +42,12 @@ export interface MobileBankQuestion {
   codingProblemId?: number;
   codingLanguage?: MobileCodingLanguage;
   codingQuestion?: MobileCodingQuestion;
+  kind?: 'short-answer' | 'mcq' | 'syntax-code';
+  options?: MobileBankOption[];
+  correctOptionId?: string;
+  explanation?: string;
+  starterCode?: string;
+  syntaxPractice?: MobileSyntaxPractice;
 }
 
 export interface MobileQuestionSet {

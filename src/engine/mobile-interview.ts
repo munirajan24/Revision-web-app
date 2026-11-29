@@ -12,9 +12,29 @@ import {
 
 export type MobileInterviewTrack = 'kotlin' | 'spring-boot' | 'mixed';
 export type MobileInterviewStatus = 'running' | 'paused' | 'finished';
-export type MobileInterviewQuestionKind = 'short-answer' | 'coding' | 'mcq';
+export type MobileInterviewQuestionKind = 'short-answer' | 'coding' | 'mcq' | 'syntax-code';
 export type MobileCodingLanguage = 'kotlin' | 'java';
 export type MobileInterviewAnswerResult = 'correct' | 'incorrect';
+
+export interface MobileSyntaxPractice {
+  type: 'fill-blank' | 'mcq' | 'android-code';
+  language: MobileCodingLanguage | 'both';
+  sectionId?: string;
+  conceptId?: string;
+  conceptTitle?: string;
+  rowIndex?: number;
+  useCase?: string;
+  syntax?: string;
+  example?: string;
+  returnType?: string;
+  memoryTip?: string;
+  expectedAnswers?: string[];
+  pairedLanguage?: MobileCodingLanguage;
+  pairedSyntax?: string;
+  pairedExample?: string;
+  isTrap?: boolean;
+  keyParts?: string[];
+}
 
 export interface MobileCodingVerification {
   status: 'correct' | 'incorrect' | 'unavailable';
@@ -52,6 +72,7 @@ export interface MobileInterviewPrompt {
   answerText?: string;
   selectedOptionId?: string | null;
   answerResult?: MobileInterviewAnswerResult;
+  syntaxPractice?: MobileSyntaxPractice;
   codingProblemId?: number;
   codingLanguage?: MobileCodingLanguage;
   codingAnswers?: Partial<Record<MobileCodingLanguage, string>>;
@@ -84,7 +105,7 @@ export interface MobileInterviewSession {
   title?: string;
   setIds?: string[];
   scheduleId?: string;
-  mode?: 'interview' | 'learn' | 'revision';
+  mode?: 'interview' | 'learn' | 'revision' | 'syntax';
   stageId?: string;
   trackId?: string;
   untimed?: boolean;
@@ -330,7 +351,7 @@ export function createMobileInterviewSession(
     untimed?: boolean;
     questionTimeLimitSeconds?: number;
     programQuestionTimeLimitSeconds?: number;
-    mode?: 'interview' | 'learn' | 'revision';
+    mode?: 'interview' | 'learn' | 'revision' | 'syntax';
     stageId?: string;
     trackId?: string;
   } = {},
@@ -351,13 +372,15 @@ export function createMobileInterviewSession(
     ? 0
     : options.questionTimeLimitSeconds ?? Math.ceil(Math.round(durationMinutes * 60) / prompts.length);
   const sessionPrompts: TimedMobileInterviewPrompt[] = prompts.map((prompt) => {
-    const usesProgramTimer = prompt.kind === 'coding' || isProgramInterviewPrompt(prompt);
+    const usesProgramTimer = prompt.kind === 'coding' || prompt.kind === 'syntax-code' || isProgramInterviewPrompt(prompt);
     const timeLimitSeconds = options.untimed
       ? 0
       : usesProgramTimer && options.programQuestionTimeLimitSeconds !== undefined
         ? options.programQuestionTimeLimitSeconds
         : prompt.kind === 'coding'
           ? 300
+          : options.mode === 'syntax' && prompt.syntaxPractice?.type === 'fill-blank'
+            ? questionDurationSeconds * 3
           : questionDurationSeconds;
     return {
       ...prompt,
@@ -400,6 +423,7 @@ export function isProgramInterviewPrompt(
   prompt: Pick<MobileInterviewPrompt, 'checklistTitle' | 'sectionTitle'> & Partial<Pick<MobileInterviewPrompt, 'kind'>>,
 ): boolean {
   return prompt.kind === 'coding'
+    || prompt.kind === 'syntax-code'
     || /program/i.test(prompt.checklistTitle)
     || /program/i.test(prompt.sectionTitle);
 }
@@ -618,7 +642,7 @@ export function parseMobileInterviewSession(value: unknown): MobileInterviewSess
     || (value.title !== undefined && typeof value.title !== 'string')
     || (value.setIds !== undefined && (!Array.isArray(value.setIds) || !value.setIds.every((id) => typeof id === 'string')))
     || (value.scheduleId !== undefined && typeof value.scheduleId !== 'string')
-    || (value.mode !== undefined && value.mode !== 'interview' && value.mode !== 'learn' && value.mode !== 'revision')
+    || (value.mode !== undefined && value.mode !== 'interview' && value.mode !== 'learn' && value.mode !== 'revision' && value.mode !== 'syntax')
     || (value.stageId !== undefined && typeof value.stageId !== 'string')
     || (value.trackId !== undefined && typeof value.trackId !== 'string')
     || (value.untimed !== undefined && typeof value.untimed !== 'boolean')) return undefined;
@@ -662,7 +686,7 @@ export function parseMobileInterviewSession(value: unknown): MobileInterviewSess
     ...(typeof value.title === 'string' ? { title: value.title } : {}),
     ...(Array.isArray(value.setIds) ? { setIds: [...value.setIds] } : {}),
     ...(typeof value.scheduleId === 'string' ? { scheduleId: value.scheduleId } : {}),
-    mode: value.mode === 'learn' || value.mode === 'revision' ? value.mode : 'interview',
+    mode: value.mode === 'learn' || value.mode === 'revision' || value.mode === 'syntax' ? value.mode : 'interview',
     ...(typeof value.stageId === 'string' ? { stageId: value.stageId } : {}),
     ...(typeof value.trackId === 'string' ? { trackId: value.trackId } : {}),
     untimed: isUntimed || value.untimed === undefined,
@@ -987,7 +1011,7 @@ function parsePrompt(
     || (value.pickReason !== undefined && !['due', 'weak', 'new', 'priority', 'filler'].includes(String(value.pickReason)))) return undefined;
   const kind = value.kind === undefined ? undefined : value.kind;
   const options = value.options === undefined ? undefined : value.options;
-  if ((kind !== undefined && kind !== 'short-answer' && kind !== 'coding' && kind !== 'mcq')
+  if ((kind !== undefined && kind !== 'short-answer' && kind !== 'coding' && kind !== 'mcq' && kind !== 'syntax-code')
     || (value.referenceAnswer !== undefined && typeof value.referenceAnswer !== 'string')
     || (value.starterCode !== undefined && typeof value.starterCode !== 'string')
     || (options !== undefined && (!Array.isArray(options) || !options.every(isMobileInterviewOption)))
@@ -996,6 +1020,7 @@ function parsePrompt(
     || (value.answerText !== undefined && typeof value.answerText !== 'string')
     || (value.selectedOptionId !== undefined && value.selectedOptionId !== null && typeof value.selectedOptionId !== 'string')
     || (value.answerResult !== undefined && value.answerResult !== 'correct' && value.answerResult !== 'incorrect')
+    || (value.syntaxPractice !== undefined && !isMobileSyntaxPractice(value.syntaxPractice))
     || (value.codingProblemId !== undefined && (!Number.isInteger(value.codingProblemId) || typeof value.codingProblemId !== 'number' || value.codingProblemId <= 0))
     || (value.codingLanguage !== undefined && value.codingLanguage !== 'kotlin' && value.codingLanguage !== 'java')
     || (value.codingAnswers !== undefined && (!isRecord(value.codingAnswers)
@@ -1052,6 +1077,7 @@ function parsePrompt(
     ...(typeof value.answerText === 'string' ? { answerText: value.answerText } : {}),
     ...(value.selectedOptionId === null || typeof value.selectedOptionId === 'string' ? { selectedOptionId: value.selectedOptionId } : {}),
     ...(value.answerResult === 'correct' || value.answerResult === 'incorrect' ? { answerResult: value.answerResult } : {}),
+    ...(isMobileSyntaxPractice(value.syntaxPractice) ? { syntaxPractice: { ...value.syntaxPractice } } : {}),
     ...(typeof value.codingProblemId === 'number' ? { codingProblemId: value.codingProblemId } : {}),
     ...(value.codingLanguage === 'kotlin' || value.codingLanguage === 'java' ? { codingLanguage: value.codingLanguage } : {}),
     ...(isRecord(value.codingAnswers) ? {
@@ -1069,6 +1095,27 @@ function parsePrompt(
     remainingSeconds,
     timeExpired,
   };
+}
+
+function isMobileSyntaxPractice(value: unknown): value is MobileSyntaxPractice {
+  if (!isRecord(value)
+    || (value.type !== 'fill-blank' && value.type !== 'mcq' && value.type !== 'android-code')
+    || (value.language !== 'kotlin' && value.language !== 'java' && value.language !== 'both')) return false;
+  const optionalStrings = [
+    'sectionId', 'conceptId', 'conceptTitle', 'useCase', 'syntax', 'example', 'returnType',
+    'memoryTip', 'pairedSyntax', 'pairedExample',
+  ];
+  if (optionalStrings.some((key) => value[key] !== undefined && typeof value[key] !== 'string')
+    || (value.rowIndex !== undefined && (!Number.isInteger(value.rowIndex) || (value.rowIndex as number) < 0))
+    || (value.pairedLanguage !== undefined && value.pairedLanguage !== 'kotlin' && value.pairedLanguage !== 'java')
+    || (value.isTrap !== undefined && typeof value.isTrap !== 'boolean')
+    || (value.expectedAnswers !== undefined && (
+      !Array.isArray(value.expectedAnswers) || !value.expectedAnswers.every((item) => typeof item === 'string')
+    ))
+    || (value.keyParts !== undefined && (
+      !Array.isArray(value.keyParts) || !value.keyParts.every((item) => typeof item === 'string')
+    ))) return false;
+  return true;
 }
 
 function isMobileInterviewOption(value: unknown): value is MobileInterviewOption {

@@ -2,6 +2,14 @@
 
 This document explains Mobile Interview, Learn & Q&A, and Smart Revision: where questions come from, how sessions/timers and answer assessment work, and where progress is stored.
 
+**Last refreshed:** 2026-11-29
+
+**Implementation snapshot:** commit `3f999b9` (`Add Smart Revision and restore answer images`)
+
+**Primary implementation roots:** [`src/components/MobileInterview.tsx`](../src/components/MobileInterview.tsx), [`src/engine/mobile-interview.ts`](../src/engine/mobile-interview.ts), [`src/engine/learn-track.ts`](../src/engine/learn-track.ts), and [`src/engine/smart-revision.ts`](../src/engine/smart-revision.ts)
+
+This snapshot describes behavior that is present in the code and covered by the focused test suite. It is not a proposal or a list of planned features. When implementation code changes, update this file and the relevant engine/bank tests in the same change.
+
 ## 1. Feature map
 
 | Responsibility | Main file |
@@ -271,11 +279,12 @@ Useful focused commands:
 
 ```powershell
 npx vitest run src/engine/mobile-interview.test.ts src/data/mobile-interview-bank.test.ts
+npx vitest run src/engine/learn-track.test.ts src/engine/app-backup.test.ts
 npx vitest run src/engine/smart-revision.test.ts
 npm run build
 ```
 
-The engine tests cover session creation/navigation, timers, persistence/legacy parsing, backups, history/schedules, retries, QA formatting, statistics, and deterministic Smart Revision scheduling/simulation. The bank tests cover stable source mapping, set counts, generated coding set counts, coding HTML parsing/solution pairing, and selected generated expected-output regressions.
+The engine tests cover session creation/navigation, timers, persistence/legacy parsing, backups, history/schedules, retries, QA formatting, statistics, Learn stage behavior, app-backup merge/replace behavior, and deterministic Smart Revision scheduling/simulation. The bank tests cover stable source mapping, set counts, generated coding set counts, coding HTML parsing/solution pairing, and selected generated expected-output regressions. Run `npm test` for the complete Vitest suite and `npm run build` for the TypeScript and Vite production build.
 
 ## 11. Complete user-flow map
 

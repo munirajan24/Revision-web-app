@@ -101,6 +101,7 @@ export default function LearnQA({
       && getSectionTitle(question) === cardQuestion.sectionTitle)
     : undefined;
   const eligibleQuizIds = selectedStage ? getQuizQuestionIds(selectedStage, questionStats, quizOptions.includeAlreadyCorrect, latestResults) : [];
+  const resumeLabels = interviewToResume ? getResumeSessionLabels(interviewToResume) : undefined;
 
   const startTrack = () => {
     const newTrack = createLearnTrack(selectedSetIds, selectedSectionIds, stageSize);
@@ -246,13 +247,13 @@ export default function LearnQA({
             <p>Learn a few questions at a time, then check what you remember.</p>
           </div>
         </header>
-        {interviewToResume && <section className="mobile-interview-resume-card">
-          <div><span className="mobile-interview-kicker">{interviewToResume.status === 'paused' ? 'Interview paused' : 'Interview in progress'}</span><h3>{interviewToResume.title ?? 'Saved interview in progress'}</h3>
+        {interviewToResume && resumeLabels && <section className="mobile-interview-resume-card">
+          <div><span className="mobile-interview-kicker">{resumeLabels.status}</span><h3>{interviewToResume.title ?? 'Saved interview in progress'}</h3>
             <p>Question {interviewToResume.activeIndex + 1} of {interviewToResume.prompts.length}</p>
           </div>
           <div className="mobile-interview-resume-actions">
-            <button type="button" className="primary-button" onClick={onResumeInterview}>{interviewToResume.mode === 'learn' ? 'Continue Learn quiz' : 'Continue interview'}</button>
-            <button type="button" className="mobile-interview-abort" onClick={onAbortInterview}>Abort interview</button>
+            <button type="button" className="primary-button" onClick={onResumeInterview}>{resumeLabels.continue}</button>
+            <button type="button" className="mobile-interview-abort" onClick={onAbortInterview}>{resumeLabels.abort}</button>
           </div>
         </section>}
         <button type="button" className="mobile-learn-new-track" onClick={() => {
@@ -558,6 +559,25 @@ function getTrackCounts(track: LearnTrackProgress, ids: string[], stats: Record<
     };
   }, { learned: 0, attended: 0, correct: 0, wrong: 0, skipped: 0 });
   return { ...result, percent: ids.length ? Math.round(result.learned / ids.length * 100) : 0 };
+}
+
+function getResumeSessionLabels(session: MobileInterviewSession): {
+  status: string;
+  continue: string;
+  abort: string;
+} {
+  const flow = session.mode === 'syntax'
+    ? { name: 'Syntax Drill', continue: 'Continue Syntax Drill', abort: 'Abort Syntax Drill' }
+    : session.mode === 'revision'
+      ? { name: 'Smart Revision', continue: 'Continue Smart Revision', abort: 'Abort revision' }
+      : session.mode === 'learn'
+        ? { name: 'Learn quiz', continue: 'Continue Learn quiz', abort: 'Abort Learn quiz' }
+        : { name: 'Interview', continue: 'Continue interview', abort: 'Abort interview' };
+  return {
+    status: `${flow.name} ${session.status === 'paused' ? 'paused' : 'in progress'}`,
+    continue: flow.continue,
+    abort: flow.abort,
+  };
 }
 
 function getTrackTitle(track: LearnTrackProgress, sets: MobileQuestionSet[]): string {

@@ -4,6 +4,39 @@ import type { InterviewStore } from './interviews';
 import type { JobApplicationStore } from './job-applications';
 import { emptySmartRevisionData } from './smart-revision';
 
+const revisionData = {
+  ...emptySmartRevisionData(Date.parse('2026-10-06T12:00:00.000Z')),
+  currentCycle: 3,
+  questions: {
+    'syntax:strings:string-equality:kotlin:01': {
+      priority: 2 as const,
+      box: 3,
+      dueAt: Date.parse('2026-10-10T12:00:00.000Z'),
+      lastSeenAt: Date.parse('2026-10-06T12:00:00.000Z'),
+      cycle: 2,
+      recentSessions: ['syntax-session-1'],
+      autoPromoted: false,
+      lastResult: 'incorrect' as const,
+    },
+  },
+  assessmentEvents: {
+    '["syntax-session-1","syntax:strings:string-equality:kotlin:01"]': {
+      questionId: 'syntax:strings:string-equality:kotlin:01',
+      result: 'incorrect' as const,
+      before: {
+        priority: 2 as const,
+        box: 3,
+        dueAt: Date.parse('2026-10-10T12:00:00.000Z'),
+        lastSeenAt: Date.parse('2026-10-06T12:00:00.000Z'),
+        cycle: 2,
+        recentSessions: ['syntax-session-1'],
+        autoPromoted: false,
+        lastResult: 'incorrect' as const,
+      },
+    },
+  },
+};
+
 const state = {
   coding: {
     progress: { 1: { status: 'mastered', attempts: 2, importance: 5 as const } },
@@ -28,7 +61,7 @@ const state = {
   mobileInterview: {
     activeSession: null,
     history: [],
-    revision: emptySmartRevisionData(Date.parse('2026-10-06T12:00:00.000Z')),
+    revision: revisionData,
     learnProgress: { version: 1 as const, tracks: [] },
     questionStats: {
       version: 2 as const,
@@ -64,6 +97,12 @@ describe('full application backup', () => {
     expect(parsed?.mobileInterview).toEqual(state.mobileInterview);
     expect(parsed?.mobileInterview?.questionStats.questions['mobile-question-1'])
       .toEqual({ attended: 3, correct: 2, wrong: 1, skipped: 1 });
+  });
+
+  it('round-trips Smart Revision memory and cycle data without changing its shape', () => {
+    const backup = createAppBackup(state, '2026-10-06T12:00:00.000Z');
+    const parsed = parseAppBackup(JSON.stringify(backup), [1, 2]);
+    expect(parsed?.mobileInterview?.revision).toEqual(revisionData);
   });
 
   it('accepts version-3 Mobile Interview backups created before learn progress or revision data existed', () => {

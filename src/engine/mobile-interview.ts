@@ -15,12 +15,15 @@ export type MobileInterviewStatus = 'running' | 'paused' | 'finished';
 export type MobileInterviewQuestionKind = 'short-answer' | 'coding' | 'mcq' | 'syntax-code';
 export type MobileCodingLanguage = 'kotlin' | 'java';
 export type MobileInterviewAnswerResult = 'correct' | 'incorrect';
+export type MobileInterviewPickReason = RevisionPickReason | 'important' | 'refresh';
 
 export interface MobileSyntaxPractice {
   type: 'fill-blank' | 'mcq' | 'android-code';
   language: MobileCodingLanguage | 'both';
   sectionId?: string;
   conceptId?: string;
+  topicId?: string;
+  importance?: 1 | 2 | 3;
   conceptTitle?: string;
   rowIndex?: number;
   useCase?: string;
@@ -80,7 +83,7 @@ export interface MobileInterviewPrompt {
   codingProblemCollapsed?: boolean;
   codingVerification?: MobileCodingVerification;
   codingRetryUsed?: boolean;
-  pickReason?: RevisionPickReason;
+  pickReason?: MobileInterviewPickReason;
 }
 
 export interface TimedMobileInterviewPrompt extends MobileInterviewPrompt {
@@ -1034,7 +1037,7 @@ function parsePrompt(
     || typeof value.important !== 'boolean'
     || typeof value.referenceRevealed !== 'boolean'
     || typeof value.note !== 'string'
-    || (value.pickReason !== undefined && !['due', 'weak', 'new', 'priority', 'filler'].includes(String(value.pickReason)))) return undefined;
+    || (value.pickReason !== undefined && !['due', 'weak', 'new', 'priority', 'filler', 'rest', 'important', 'refresh'].includes(String(value.pickReason)))) return undefined;
   const kind = value.kind === undefined ? undefined : value.kind;
   const options = value.options === undefined ? undefined : value.options;
   if ((kind !== undefined && kind !== 'short-answer' && kind !== 'coding' && kind !== 'mcq' && kind !== 'syntax-code')
@@ -1116,7 +1119,7 @@ function parsePrompt(
     ...(typeof value.codingProblemCollapsed === 'boolean' ? { codingProblemCollapsed: value.codingProblemCollapsed } : {}),
     ...(typeof value.codingRetryUsed === 'boolean' ? { codingRetryUsed: value.codingRetryUsed } : {}),
     ...(isMobileCodingVerification(value.codingVerification) ? { codingVerification: { ...value.codingVerification } } : {}),
-    ...(typeof value.pickReason === 'string' ? { pickReason: value.pickReason as RevisionPickReason } : {}),
+    ...(typeof value.pickReason === 'string' ? { pickReason: value.pickReason as MobileInterviewPickReason } : {}),
     timeLimitSeconds,
     remainingSeconds,
     timeExpired,
@@ -1128,12 +1131,13 @@ function isMobileSyntaxPractice(value: unknown): value is MobileSyntaxPractice {
     || (value.type !== 'fill-blank' && value.type !== 'mcq' && value.type !== 'android-code')
     || (value.language !== 'kotlin' && value.language !== 'java' && value.language !== 'both')) return false;
   const optionalStrings = [
-    'sectionId', 'conceptId', 'conceptTitle', 'useCase', 'syntax', 'example', 'returnType',
+    'sectionId', 'conceptId', 'topicId', 'conceptTitle', 'useCase', 'syntax', 'example', 'returnType',
     'memoryTip', 'pairedSyntax', 'pairedExample',
   ];
   if (optionalStrings.some((key) => value[key] !== undefined && typeof value[key] !== 'string')
     || (value.rowIndex !== undefined && (!Number.isInteger(value.rowIndex) || (value.rowIndex as number) < 0))
     || (value.pairedLanguage !== undefined && value.pairedLanguage !== 'kotlin' && value.pairedLanguage !== 'java')
+    || (value.importance !== undefined && value.importance !== 1 && value.importance !== 2 && value.importance !== 3)
     || (value.isTrap !== undefined && typeof value.isTrap !== 'boolean')
     || (value.expectedAnswers !== undefined && (
       !Array.isArray(value.expectedAnswers) || !value.expectedAnswers.every((item) => typeof item === 'string')

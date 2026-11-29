@@ -151,6 +151,9 @@ export function validateSyntaxQuestionBank(
   for (const question of questions) {
     if (ids.has(question.id)) issues.push(`${question.id}: duplicate question ID.`);
     ids.add(question.id);
+    if (![1, 2, 3].includes(question.importance)) {
+      issues.push(`${question.id}: importance must be 1, 2, or 3.`);
+    }
     const idPattern = new RegExp(`^syntax:${escapeRegExp(question.topicId)}:${escapeRegExp(question.conceptId)}:(kotlin|java|both):\\d{2}$`);
     if (!idPattern.test(question.id)) issues.push(`${question.id}: ID does not match the stable syntax-question format.`);
     if (question.stem.length > 160) issues.push(`${question.id}: stem exceeds 160 characters.`);

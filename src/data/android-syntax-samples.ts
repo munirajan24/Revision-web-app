@@ -2,6 +2,7 @@ import type { MobileBankQuestion } from './mobile-interview-bank';
 
 interface AndroidSyntaxSample {
   id: string;
+  importance: 1 | 2 | 3;
   sectionTitle: string;
   title: string;
   prompt: string;
@@ -15,6 +16,7 @@ interface AndroidSyntaxSample {
 const samples: AndroidSyntaxSample[] = [
   {
     id: 'activity-view-binding',
+    importance: 3,
     sectionTitle: 'Activity and navigation',
     title: 'Activity with ViewBinding',
     prompt: 'Which sequence initializes ViewBinding and attaches its root in onCreate?',
@@ -39,6 +41,7 @@ const samples: AndroidSyntaxSample[] = [
   },
   {
     id: 'activity-intent-extras',
+    importance: 2,
     sectionTitle: 'Activity and navigation',
     title: 'Intent with extras',
     prompt: 'Which order passes item_id before opening DetailActivity?',
@@ -60,6 +63,7 @@ val itemId = intent.getStringExtra("item_id")`,
   },
   {
     id: 'recycler-view-adapter',
+    importance: 3,
     sectionTitle: 'Views and lists',
     title: 'RecyclerView adapter',
     prompt: 'Which set of adapter methods and setup displays names in a RecyclerView?',
@@ -92,6 +96,7 @@ recyclerView.adapter = NameAdapter(names)`,
   },
   {
     id: 'view-model-state-flow',
+    importance: 3,
     sectionTitle: 'Architecture and async',
     title: 'ViewModel with StateFlow',
     prompt: 'Which pattern exposes read-only state and updates it in a ViewModel coroutine?',
@@ -117,6 +122,7 @@ recyclerView.adapter = NameAdapter(names)`,
   },
   {
     id: 'fragment-transaction',
+    importance: 1,
     sectionTitle: 'Architecture and async',
     title: 'Fragment transaction',
     prompt: 'Which Fragment KTX transaction replaces the container and adds it to the back stack?',
@@ -137,6 +143,7 @@ recyclerView.adapter = NameAdapter(names)`,
   },
   {
     id: 'retrofit-interface',
+    importance: 2,
     sectionTitle: 'Data and networking',
     title: 'Retrofit service',
     prompt: 'Which Retrofit declaration maps GET /users/{id} to a suspending function?',
@@ -156,6 +163,7 @@ recyclerView.adapter = NameAdapter(names)`,
   },
   {
     id: 'room-entity-dao',
+    importance: 2,
     sectionTitle: 'Data and networking',
     title: 'Room entity and DAO',
     prompt: 'Which annotation pairing marks a Room table and its data-access interface?',
@@ -185,6 +193,7 @@ interface NoteDao {
   },
   {
     id: 'data-store',
+    importance: 2,
     sectionTitle: 'Data and networking',
     title: 'Preferences DataStore',
     prompt: 'Which DataStore call persists an updated Boolean preference?',
@@ -212,6 +221,7 @@ suspend fun setDarkMode(enabled: Boolean) {
   },
   {
     id: 'compose-button-state',
+    importance: 2,
     sectionTitle: 'Jetpack Compose',
     title: 'Compose state and Button',
     prompt: 'Which Compose pattern preserves a counter across recompositions and updates it on click?',
@@ -237,6 +247,7 @@ fun Counter() {
   },
   {
     id: 'compose-lazy-column',
+    importance: 2,
     sectionTitle: 'Jetpack Compose',
     title: 'Compose LazyColumn',
     prompt: 'Which LazyColumn builder renders each name as a Text item?',
@@ -257,6 +268,7 @@ fun Counter() {
   },
   {
     id: 'permission-request',
+    importance: 1,
     sectionTitle: 'Platform services',
     title: 'Compose permission request',
     prompt: 'Which Compose API requests CAMERA permission from a button click?',
@@ -283,6 +295,7 @@ Button(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) {
   },
   {
     id: 'work-manager',
+    importance: 1,
     sectionTitle: 'Platform services',
     title: 'WorkManager request',
     prompt: 'Which sequence enqueues a one-time worker that requires network connectivity?',
@@ -328,6 +341,9 @@ export function getAndroidSyntaxSampleBank(): MobileBankQuestion[] {
     syntaxPractice: {
       type: 'android-code',
       language: 'kotlin',
+      conceptId: `android:${sample.id}`,
+      topicId: 'android',
+      importance: sample.importance,
       conceptTitle: sample.title,
       example: sample.code,
       memoryTip: sample.memoryTip,

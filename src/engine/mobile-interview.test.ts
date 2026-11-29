@@ -562,6 +562,7 @@ describe('mobile interview sessions', () => {
         kind: 'mcq',
         options: [{ id: 'syntax-correct', text: '.length' }, { id: 'syntax-wrong', text: '.size' }],
         correctOptionId: 'syntax-correct',
+        pickReason: 'important',
         syntaxPractice: {
           type: 'mcq',
           language: 'kotlin',
@@ -574,6 +575,7 @@ describe('mobile interview sessions', () => {
       {
         ...prompt('android-sample'),
         kind: 'syntax-code',
+        pickReason: 'refresh',
         syntaxPractice: {
           type: 'android-code',
           language: 'kotlin',
@@ -585,8 +587,8 @@ describe('mobile interview sessions', () => {
     expect(parseMobileInterviewSession(syntaxSession)).toMatchObject({
       mode: 'syntax',
       prompts: [
-        { kind: 'mcq', correctOptionId: 'syntax-correct', syntaxPractice: { type: 'mcq', expectedAnswers: ['.length'] } },
-        { kind: 'syntax-code', syntaxPractice: { type: 'android-code', keyParts: ['onCreate', 'setContentView'] } },
+        { kind: 'mcq', correctOptionId: 'syntax-correct', pickReason: 'important', syntaxPractice: { type: 'mcq', expectedAnswers: ['.length'] } },
+        { kind: 'syntax-code', pickReason: 'refresh', syntaxPractice: { type: 'android-code', keyParts: ['onCreate', 'setContentView'] } },
       ],
     });
 

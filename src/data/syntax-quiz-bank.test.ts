@@ -23,6 +23,7 @@ const translation: SyntaxMcq = {
   topicId: 'data-access',
   asked: 'java',
   difficulty: 'easy',
+  importance: 3,
   stem: 'Translate the Kotlin String length expression to Java.',
   snippet: { language: 'kotlin', code: 'val count = input.length' },
   remember: 'Kotlin reads String length as a property; Java calls length().',
@@ -89,6 +90,29 @@ describe('Syntax Drill question infrastructure', () => {
     expect(getSyntaxQuizBank().every((question) => question.kind === 'mcq')).toBe(true);
     expect(authoredSyntaxQuestions.filter((question) => question.trap).length).toBeGreaterThanOrEqual(25);
     expect(authoredSyntaxQuestions.filter((question) => question.trap).length).toBeLessThanOrEqual(35);
+  });
+
+  it('assigns valid interview-importance levels across Syntax and Android questions', () => {
+    const allImportance = [
+      ...authoredSyntaxQuestions.map(({ importance }) => importance),
+      ...getAndroidSyntaxSampleBank().map(({ syntaxPractice }) => syntaxPractice?.importance),
+    ];
+    const counts = [1, 2, 3].map((level) => allImportance.filter((importance) => importance === level).length);
+    expect(allImportance).toHaveLength(190);
+    expect(allImportance.every((importance) => importance === 1 || importance === 2 || importance === 3)).toBe(true);
+    expect(counts[0] / allImportance.length).toBeGreaterThanOrEqual(0.1);
+    expect(counts[0] / allImportance.length).toBeLessThanOrEqual(0.35);
+    expect(counts[1] / allImportance.length).toBeGreaterThanOrEqual(0.35);
+    expect(counts[1] / allImportance.length).toBeLessThanOrEqual(0.65);
+    expect(counts[2] / allImportance.length).toBeGreaterThanOrEqual(0.15);
+    expect(counts[2] / allImportance.length).toBeLessThanOrEqual(0.4);
+    expect(authoredSyntaxQuestions.filter(({ importance }) => importance === 2)).toHaveLength(88);
+    expect(counts).toEqual([48, 94, 48]);
+    expect(getAndroidSyntaxSampleBank().every((question) => (
+      question.syntaxPractice?.conceptId === `android:${question.id.replace('android-syntax:', '')}`
+      && question.syntaxPractice?.topicId === 'android'
+      && [1, 2, 3].includes(question.syntaxPractice?.importance ?? 0)
+    ))).toBe(true);
   });
 
   it('keeps every Android sample as a four-option MCQ with its full reference answer', () => {

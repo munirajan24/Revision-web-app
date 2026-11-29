@@ -75,7 +75,7 @@ const tabByView: Record<View, string> = {
 
 function getViewFromUrl(): View {
   const tab = new URLSearchParams(window.location.search).get('tab');
-  return tab ? viewByTab[tab.toLowerCase()] ?? 'dashboard' : 'dashboard';
+  return tab ? viewByTab[tab.toLowerCase()] ?? 'dashboard' : 'mobile-interview';
 }
 
 function formatBackupFileSize(bytes: number): string {
@@ -921,13 +921,6 @@ export default function App() {
         <nav className="nav" aria-label="Main navigation">
           <button
             type="button"
-            className={view === 'dashboard' ? 'nav-item nav-overview active' : 'nav-item nav-overview'}
-            onClick={() => navigateToView('dashboard')}
-          >
-            Dashboard
-          </button>
-          <button
-            type="button"
             className={view === 'mobile-interview' ? 'nav-item active' : 'nav-item'}
             onClick={() => navigateToView('mobile-interview')}
           >
@@ -947,8 +940,9 @@ export default function App() {
             },
             {
               id: 'coding',
-              label: 'Coding',
+              label: 'Coding and Practice',
               items: [
+                ['dashboard', 'Dashboard'],
                 ['questions', 'Coding Questions'],
                 ['practice', 'Coding Practice'],
                 ['keywords', 'Keywords'],

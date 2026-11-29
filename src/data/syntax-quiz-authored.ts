@@ -1,4 +1,29 @@
-import type { Lang, SyntaxMcq, SyntaxOption, SyntaxQuestion } from './syntax-quiz-types';
+import type { Lang, SyntaxImportance, SyntaxMcq, SyntaxOption, SyntaxQuestion } from './syntax-quiz-types';
+
+const importanceByConcept: Partial<Record<string, SyntaxImportance>> = {
+  'length-and-size': 3,
+  'index-items': 3,
+  subranges: 3,
+  'add-remove': 3,
+  'map-lookup': 3,
+  'transform-collections': 3,
+  'higher-order-functions': 3,
+  'string-length': 3,
+  'string-equality': 3,
+  'string-character': 3,
+  'string-substring': 3,
+  'set-algebra': 1,
+  'map-views': 1,
+  'collection-status': 1,
+  'string-trim': 1,
+  'string-concatenate': 1,
+  'string-case': 1,
+  'string-empty-blank': 1,
+  'map-creation': 1,
+  'list-search': 1,
+  'set-creation': 1,
+  'string-replace': 1,
+};
 
 export function option(
   id: SyntaxOption['id'],
@@ -32,10 +57,13 @@ export function mcq(
   conceptId: string,
   asked: Lang,
   number: number,
-  question: Omit<SyntaxMcq, 'id' | 'topicId' | 'conceptId' | 'asked'>,
+  question: Omit<SyntaxMcq, 'id' | 'topicId' | 'conceptId' | 'asked' | 'importance'> & {
+    importance?: SyntaxImportance;
+  },
 ): SyntaxMcq {
   return {
     ...question,
+    importance: question.importance ?? importanceByConcept[conceptId] ?? 2,
     id: `syntax:${topicId}:${conceptId}:${asked}:${String(number).padStart(2, '0')}`,
     topicId,
     conceptId,

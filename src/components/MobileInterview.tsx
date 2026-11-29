@@ -15,6 +15,15 @@ import {
   syntaxGroupMnemonics,
 } from '../data/syntax-quiz-bank';
 import { syntaxReference } from '../data/syntax-reference';
+import {
+  getSyntaxCycleAppearanceCounts,
+  getSyntaxEligibleQuestions,
+  getSyntaxPriorityFromStars,
+  selectSyntaxDrillQuestions,
+  SYNTAX_DRILL_CONFIG,
+  type SyntaxSelectorFilters,
+  type SyntaxSelectorQuestion,
+} from '../engine/syntax-drill-selector';
 import { formatAppDate, formatAppDateKey, formatAppDateTime, formatAppFileDateTime } from '../utils/date-format';
 import {
   createMobileInterviewSession,
@@ -43,6 +52,7 @@ import {
   type MobileInterviewPrompt,
   type MobileInterviewQuestionStats,
   type MobileInterviewSession,
+  type MobileInterviewPickReason,
   type MobileInterviewTrack,
 } from '../engine/mobile-interview';
 import {
@@ -58,7 +68,6 @@ import {
   setRevisionPriority,
   SMART_REVISION_CONFIG,
   type RevisionPriority,
-  type RevisionPickReason,
   type RevisionResult,
   type SmartRevisionData,
 } from '../engine/smart-revision';
@@ -75,6 +84,10 @@ import {
 type MobileInterviewScreen = 'home' | 'practice' | 'sets' | 'history' | 'revision' | 'syntax' | 'session' | 'recap';
 type SyntaxLanguageSelection = 'kotlin' | 'java' | 'both';
 type SyntaxRoundSize = '10' | '20' | 'all';
+
+interface SyntaxSelectableBankQuestion extends SyntaxSelectorQuestion {
+  bankQuestion: MobileBankQuestion;
+}
 
 const QUESTION_TIME_OPTIONS = [30, ...Array.from({ length: 30 }, (_, index) => (index + 1) * 60)];
 
@@ -124,6 +137,7 @@ export default function MobileInterview() {
   const [programQuestionTimeLimitSeconds, setProgramQuestionTimeLimitSeconds] = useState(900);
   const [syntaxLanguage, setSyntaxLanguage] = useState<SyntaxLanguageSelection>('kotlin');
   const [syntaxRoundSize, setSyntaxRoundSize] = useState<SyntaxRoundSize>('10');
+  const [syntaxUseAlgorithm, setSyntaxUseAlgorithm] = useState(true);
   const [syntaxTimeLimitSeconds, setSyntaxTimeLimitSeconds] = useState(30);
   const [syntaxTimerEnabled, setSyntaxTimerEnabled] = useState(true);
   const [syntaxTopicIds, setSyntaxTopicIds] = useState<string[]>(['data-access', 'iteration', 'collections', 'everyday-syntax', 'strings']);
@@ -159,21 +173,61 @@ export default function MobileInterview() {
     selectedSectionIds,
   ),
   [questionBank, selectedSectionIds, selectedSetIds]);
-  const availableSyntaxQuestions = useMemo(() => filterSyntaxQuizQuestions(questionBank, {
-    language: syntaxLanguage,
-    topicIds: syntaxTopicIds,
-    includeAndroidSamples: syntaxAndroidSamplesEnabled,
-    onlyTraps: syntaxTrapRoundOnly,
-    onlyMistakes: syntaxMistakesOnly,
+  const syntaxSelectorPool = useMemo((): SyntaxSelectableBankQuestion[] => questionBank.flatMap((bankQuestion) => {
+    const practice = bankQuestion.syntaxPractice;
+    if (!practice) return [];
+    const authored = getSyntaxQuestionById(bankQuestion.id);
+    return [{
+      id: bankQuestion.id,
+      conceptId: practice.conceptId ?? authored?.conceptId ?? bankQuestion.id,
+      topicId: practice.topicId ?? authored?.topicId ?? 'android',
+      type: practice.type === 'android-code' ? 'android-code' : authored?.type ?? 'chooseTool',
+      asked: authored?.asked ?? practice.language,
+      difficulty: authored?.difficulty ?? 'medium',
+      importance: practice.importance ?? authored?.importance ?? 2,
+      trap: practice.isTrap ?? authored?.trap ?? false,
+      bankQuestion,
+    }];
+  }), [questionBank]);
+  const syntaxSelectorFilters = useMemo((): SyntaxSelectorFilters => ({
+    topicIds: [...syntaxTopicIds, ...(syntaxAndroidSamplesEnabled ? ['android'] : [])],
+    languages: syntaxLanguage === 'both' ? ['kotlin', 'java'] : [syntaxLanguage],
+    trapOnly: syntaxTrapRoundOnly,
+    mistakesOnly: syntaxMistakesOnly,
+    includeAndroid: syntaxAndroidSamplesEnabled,
+  }), [syntaxAndroidSamplesEnabled, syntaxLanguage, syntaxMistakesOnly, syntaxTopicIds, syntaxTrapRoundOnly]);
+  const syntaxHistorySessions = useMemo(() => history
+    .filter((entry) => entry.mode === 'syntax' && entry.status === 'finished')
+    .sort((first, second) => (first.finishedAt ?? first.startedAt) - (second.finishedAt ?? second.startedAt))
+    .map((entry) => ({ questionIds: entry.prompts.map((prompt) => prompt.id) })),
+  [history]);
+  const syntaxEligibleQuestions = useMemo(() => getSyntaxEligibleQuestions({
+    pool: syntaxSelectorPool,
+    memory: revisionData.questions,
+    cycle: { currentCycle: revisionData.currentCycle },
     questionStats,
-  }), [
+    filters: syntaxSelectorFilters,
+    now: clockNow,
+  }), [clockNow, questionStats, revisionData.currentCycle, revisionData.questions, syntaxSelectorFilters, syntaxSelectorPool]);
+  const availableSyntaxQuestions = useMemo(() => syntaxUseAlgorithm
+    ? syntaxEligibleQuestions.map(({ bankQuestion }) => bankQuestion)
+    : filterSyntaxQuizQuestions(questionBank, {
+      language: syntaxLanguage,
+      topicIds: syntaxTopicIds,
+      includeAndroidSamples: syntaxAndroidSamplesEnabled,
+      onlyTraps: syntaxTrapRoundOnly,
+      onlyMistakes: syntaxMistakesOnly,
+      questionStats,
+    }), [
     questionBank,
     questionStats,
     syntaxAndroidSamplesEnabled,
+    syntaxEligibleQuestions,
     syntaxLanguage,
     syntaxMistakesOnly,
     syntaxTopicIds,
     syntaxTrapRoundOnly,
+    syntaxUseAlgorithm,
   ]);
   const syntaxFlashcards = useMemo(() => syntaxReference.flatMap((section) => (
     syntaxTopicIds.includes(section.id)
@@ -729,16 +783,56 @@ export default function MobileInterview() {
   const beginSyntaxSession = () => {
     if (session && session.status !== 'finished'
       && !window.confirm('Starting a Syntax Drill will replace the saved session in progress. Continue?')) return;
-    const roundQuestions = buildSyntaxQuizRound(
-      availableSyntaxQuestions,
-      syntaxRoundSize === 'all' ? availableSyntaxQuestions.length : Number(syntaxRoundSize),
-    );
-    const roundPrompts = roundQuestions.map(toMobilePrompt);
+    const now = Date.now();
+    let roundPrompts: MobileInterviewPrompt[];
+    let selectedCycle: number | undefined;
+    if (syntaxUseAlgorithm) {
+      const selection = selectSyntaxDrillQuestions({
+        pool: syntaxSelectorPool,
+        memory: revisionData.questions,
+        cycle: { currentCycle: revisionData.currentCycle },
+        questionStats,
+        recentSessions: [...syntaxHistorySessions].reverse(),
+        cycleAppearanceCounts: getSyntaxCycleAppearanceCounts(
+          syntaxHistorySessions,
+          syntaxEligibleQuestions.map((question) => question.id),
+        ),
+        userPriority: Object.fromEntries(syntaxSelectorPool.map((question) => [
+          question.id,
+          getSyntaxPriorityFromStars(questionStats[question.id]?.importanceRating),
+        ])),
+        options: {
+          ...syntaxSelectorFilters,
+          size: syntaxRoundSize === 'all' ? syntaxEligibleQuestions.length : Number(syntaxRoundSize),
+          isAll: syntaxRoundSize === 'all',
+          fixedOrder: false,
+          mix: SMART_REVISION_CONFIG.defaultSlots,
+          importanceGuarantee: SYNTAX_DRILL_CONFIG.importanceGuarantee,
+          cooldownSessions: SYNTAX_DRILL_CONFIG.cooldownSessions,
+        },
+        now,
+        random: Math.random,
+      });
+      selectedCycle = selection.diagnostics.coverage.cycleNumber;
+      roundPrompts = selection.picks.map(({ question, reason }) => ({
+        ...toMobilePrompt(question.bankQuestion),
+        pickReason: reason,
+      }));
+    } else {
+      const roundQuestions = buildSyntaxQuizRound(
+        availableSyntaxQuestions,
+        syntaxRoundSize === 'all' ? availableSyntaxQuestions.length : Number(syntaxRoundSize),
+      );
+      roundPrompts = roundQuestions.map(toMobilePrompt);
+    }
     if (roundPrompts.length === 0) {
       setStorageError(syntaxMistakesOnly
         ? 'No Syntax Drill mistakes match these filters yet. Turn off Mistakes only or try another topic.'
         : 'No questions match these Syntax Drill choices. Select another topic or include Android samples.');
       return;
+    }
+    if (selectedCycle !== undefined && selectedCycle > revisionData.currentCycle) {
+      setRevisionData({ ...revisionData, currentCycle: selectedCycle, modifiedAt: now });
     }
     const title = `Syntax Drill · ${syntaxLanguage === 'both' ? 'Kotlin + Java' : syntaxLanguage === 'kotlin' ? 'Kotlin' : 'Java'}`;
     setStorageError('');
@@ -746,7 +840,7 @@ export default function MobileInterview() {
       roundPrompts,
       syntaxLanguage === 'kotlin' ? 'kotlin' : 'mixed',
       0,
-      Date.now(),
+      now,
       {
         title,
         setIds: [...new Set(roundPrompts.map((prompt) => prompt.checklistId))],
@@ -1558,6 +1652,10 @@ export default function MobileInterview() {
               </label>
             ))}
           </fieldset>
+          <label className="mobile-interview-random-toggle">
+            <input type="checkbox" checked={syntaxUseAlgorithm} onChange={(event) => setSyntaxUseAlgorithm(event.target.checked)} />
+            <span><strong>Use selection algorithm (recommended)</strong><small>Prioritizes due, weak, unseen, and important questions while spacing out recent repeats. Turn it off to use bank order, which can repeat questions in a new drill.</small></span>
+          </label>
           <fieldset className="mobile-syntax-choice-group">
             <legend>Timer</legend>
             <label className={!syntaxTimerEnabled ? 'selected' : ''}>
@@ -1905,7 +2003,7 @@ export default function MobileInterview() {
         }
       : currentPrompt;
     return (
-      <section className={`mobile-interview mobile-interview-active${codingActive ? ' mobile-interview-coding-active' : ''}${codingActive && codingKeyboardOpen ? ' coding-keyboard-open' : ''}`}>
+      <section className={`mobile-interview mobile-interview-active${session.mode === 'syntax' ? ' mobile-interview-syntax-active' : ''}${codingActive ? ' mobile-interview-coding-active' : ''}${codingActive && codingKeyboardOpen ? ' coding-keyboard-open' : ''}`}>
         <header className="mobile-interview-top">
           <button className="mobile-interview-back mobile-interview-recap-back" type="button" onClick={exitSession} aria-label={`Pause and return to ${session.mode === 'revision' ? 'Smart Revision' : session.mode === 'syntax' ? 'Syntax Drill' : 'Mobile Interview home'}`}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7 7-7-7 7-7" /></svg>
@@ -1918,7 +2016,7 @@ export default function MobileInterview() {
           )}
         </header>
         <div className="mobile-revision-question-control">
-          {session.mode === 'revision' && currentPrompt.pickReason && <span className={`mobile-revision-reason is-${currentPrompt.pickReason}`}>{revisionReasonLabel(currentPrompt.pickReason)}</span>}
+          {(session.mode === 'revision' || session.mode === 'syntax') && currentPrompt.pickReason && <span className={`mobile-revision-reason is-${currentPrompt.pickReason}`}>{revisionReasonLabel(currentPrompt.pickReason)}</span>}
           <button type="button" className="mobile-revision-priority-button" onClick={() => changeRevisionPriority(currentPrompt.id, ((revisionRecord.priority + 1) % 3) as RevisionPriority)}>
             Priority · {revisionPriorityLabel(revisionRecord.priority)}
           </button>
@@ -2126,6 +2224,7 @@ export default function MobileInterview() {
         {feedback && !codingActive && (
           <div className={`mobile-interview-feedback-overlay ${feedback.result}`} role="dialog" aria-modal="true" aria-labelledby="mobile-feedback-title">
             <section className="mobile-interview-feedback-card">
+              <div className="mobile-interview-feedback-content">
               <span className="mobile-interview-feedback-icon" aria-hidden="true">{feedback.result === 'correct' ? '✓' : feedback.result === 'incorrect' ? '↻' : feedback.result === 'skipped' ? '↷' : '✓'}</span>
               <p className="mobile-interview-kicker">{feedback.result === 'skipped' ? 'Skipped · no answer entered' : feedback.result === 'submitted' && session.mode === 'syntax' && currentPrompt.skipped ? 'Answer revealed · marked for review' : feedback.result === 'submitted' ? 'Response saved' : 'Answer checked'}</p>
               <h2 id="mobile-feedback-title">{feedback.result === 'correct' ? 'Correct!' : feedback.result === 'incorrect' ? 'Keep practicing' : feedback.result === 'skipped' ? 'Question skipped' : session.mode === 'syntax' && currentPrompt.skipped ? 'Answer revealed' : 'Answer submitted'}</h2>
@@ -2265,6 +2364,8 @@ export default function MobileInterview() {
                   </section>
                 </div>
               )}
+              </div>
+              <div className="mobile-interview-feedback-actions">
               <button className="secondary-button" type="button" onClick={() => {
                 if (!feedback.reveal) updatePrompt(feedback.promptId, { referenceRevealed: true });
                 setFeedback((current) => current && ({ ...current, reveal: !current.reveal, answerViewed: true }));
@@ -2292,6 +2393,7 @@ export default function MobileInterview() {
                     ? session.activeIndex === session.prompts.length - 1 ? 'Skip self-rating & finish' : 'Skip self-rating & continue'
                   : session.activeIndex === session.prompts.length - 1 ? `Finish ${flowName}` : 'Next question'}
               </button>
+              </div>
             </section>
           </div>
         )}
@@ -2375,7 +2477,7 @@ function revisionPriorityLabel(priority: RevisionPriority): string {
   return priority === 2 ? 'Must-know' : priority === 1 ? 'Important' : 'Normal';
 }
 
-function revisionReasonLabel(reason: RevisionPickReason): string {
+function revisionReasonLabel(reason: MobileInterviewPickReason): string {
   return reason === 'filler' || reason === 'rest' ? 'REST' : reason.toUpperCase();
 }
 

@@ -3,6 +3,7 @@ export type Lang = 'kotlin' | 'java';
 
 /** Question formats used by the hand-authored Syntax Drill bank. */
 export type SyntaxQuestionType = 'predict' | 'spotBug' | 'chooseTool' | 'translate';
+export type SyntaxImportance = 1 | 2 | 3;
 
 /** Describes why an MCQ option is correct or a plausible distractor. */
 export type OptionRole =
@@ -36,6 +37,7 @@ export interface SyntaxQuestionBase {
   topicId: string;
   asked: Lang | 'both';
   difficulty: 'easy' | 'medium' | 'tricky';
+  importance: SyntaxImportance;
   stem: string;
   snippet?: SyntaxSnippet;
   trap?: boolean;

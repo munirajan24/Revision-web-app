@@ -91,6 +91,7 @@ interface SyntaxSelectableBankQuestion extends SyntaxSelectorQuestion {
 }
 
 const QUESTION_TIME_OPTIONS = [30, ...Array.from({ length: 30 }, (_, index) => (index + 1) * 60)];
+const QUESTION_TIME_OPTION_ROW_HEIGHT = 48;
 
 export default function MobileInterview() {
   const [session, setSession] = useState<MobileInterviewSession | null>(() => loadMobileInterviewSession(localStorage));
@@ -2508,7 +2509,7 @@ function TimeWheelPicker({
     setDraftSeconds(value);
     const frame = window.requestAnimationFrame(() => {
       if (!wheelRef.current) return;
-      wheelRef.current.scrollTop = getClosestTimeOptionIndex(value) * 44;
+      wheelRef.current.scrollTop = getClosestTimeOptionIndex(value) * QUESTION_TIME_OPTION_ROW_HEIGHT;
       wheelRef.current.focus();
     });
     return () => window.cancelAnimationFrame(frame);
@@ -2517,7 +2518,7 @@ function TimeWheelPicker({
   const moveWheel = (index: number) => {
     const nextIndex = Math.max(0, Math.min(QUESTION_TIME_OPTIONS.length - 1, index));
     setDraftSeconds(QUESTION_TIME_OPTIONS[nextIndex]);
-    wheelRef.current?.scrollTo({ top: nextIndex * 44, behavior: 'smooth' });
+    wheelRef.current?.scrollTo({ top: nextIndex * QUESTION_TIME_OPTION_ROW_HEIGHT, behavior: 'smooth' });
   };
 
   const handleWheelKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
@@ -2574,7 +2575,7 @@ function TimeWheelPicker({
                 onScroll={(event) => {
                   const index = Math.max(0, Math.min(
                     QUESTION_TIME_OPTIONS.length - 1,
-                    Math.round(event.currentTarget.scrollTop / 44),
+                    Math.round(event.currentTarget.scrollTop / QUESTION_TIME_OPTION_ROW_HEIGHT),
                   ));
                   setDraftSeconds(QUESTION_TIME_OPTIONS[index]);
                 }}

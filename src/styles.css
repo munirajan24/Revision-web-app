@@ -2104,11 +2104,11 @@ body[data-theme='light'] .solution-chip.active {
 .mobile-interview-time-picker-dialog { display: grid; width: min(100%, 360px); gap: 14px; padding: 18px; border: 1px solid var(--border); border-radius: 18px; background: var(--bg); box-shadow: var(--shadow); }
 .mobile-interview-time-picker-dialog > header { color: var(--text); font-size: 0.95rem; }
 .mobile-interview-time-picker-wheel-wrap { position: relative; overflow: hidden; border-radius: 12px; background: var(--input); }
-.mobile-interview-time-picker-selection { position: absolute; top: 88px; right: 0; left: 0; height: 44px; border-top: 1px solid color-mix(in srgb, var(--primary) 45%, var(--border)); border-bottom: 1px solid color-mix(in srgb, var(--primary) 45%, var(--border)); background: color-mix(in srgb, var(--primary) 9%, transparent); pointer-events: none; }
-.mobile-interview-time-picker-wheel { position: relative; height: 220px; overflow-y: auto; overscroll-behavior: contain; scroll-snap-type: y mandatory; scrollbar-width: none; outline-offset: -2px; }
+.mobile-interview-time-picker-selection { position: absolute; top: 96px; right: 0; left: 0; height: 48px; border-top: 1px solid color-mix(in srgb, var(--primary) 45%, var(--border)); border-bottom: 1px solid color-mix(in srgb, var(--primary) 45%, var(--border)); background: color-mix(in srgb, var(--primary) 9%, transparent); pointer-events: none; }
+.mobile-interview-time-picker-wheel { position: relative; height: 240px; overflow-y: auto; overscroll-behavior: contain; scroll-snap-type: y mandatory; scrollbar-width: none; outline-offset: -2px; }
 .mobile-interview-time-picker-wheel::-webkit-scrollbar { display: none; }
-.mobile-interview-time-picker-spacer { height: 88px; }
-.mobile-interview-time-picker-option { display: grid; height: 44px; place-items: center; color: var(--muted); font-size: 0.88rem; font-variant-numeric: tabular-nums; scroll-snap-align: center; scroll-snap-stop: always; user-select: none; }
+.mobile-interview-time-picker-spacer { height: 96px; }
+.mobile-interview-time-picker-option { display: grid; height: 48px; place-items: center; color: var(--muted); font-size: 0.92rem; font-variant-numeric: tabular-nums; scroll-snap-align: center; scroll-snap-stop: always; user-select: none; }
 .mobile-interview-time-picker-option.selected { color: var(--primary); font-size: 1rem; font-weight: 800; }
 .mobile-interview-time-picker-dialog > footer { display: flex; justify-content: flex-end; gap: 8px; }
 .mobile-interview-time-picker-dialog > footer button { min-width: 84px; min-height: 40px; }
@@ -2555,4 +2555,101 @@ body[data-theme='light'] .solution-chip.active {
   .mobile-interview-syntax-active .mobile-syntax-answer-card small { font-size: 0.75rem; }
   .mobile-interview-syntax-active .mobile-syntax-answer-card pre { font-size: 0.84rem; line-height: 1.55; }
   .mobile-interview-syntax-active .mobile-syntax-option-review code { font-size: 0.84rem; }
+}
+
+@media (max-width: 700px) {
+  .mobile-interview-history-overlay,
+  .mobile-interview-feedback-overlay,
+  .mobile-coding-verification-overlay,
+  .mobile-interview-time-picker-backdrop {
+    padding: max(8px, env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px))
+      max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
+  }
+
+  .mobile-interview-history-dialog,
+  .mobile-interview-feedback-card,
+  .mobile-interview-syntax-active .mobile-interview-feedback-card,
+  .mobile-coding-verification-card,
+  .mobile-interview-time-picker-dialog {
+    width: 100%;
+    height: min(90vh, 900px);
+    height: min(90dvh, 900px);
+    max-height: calc(100vh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 16px);
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 16px);
+  }
+
+  .mobile-interview-history-dialog {
+    gap: 18px;
+    padding: 22px 20px;
+    font-size: 1rem;
+  }
+
+  .mobile-interview-history-dialog h2 { font-size: 1.35rem; }
+  .mobile-interview-history-list summary { min-height: 56px; padding: 14px; }
+  .mobile-interview-history-list summary strong { font-size: 0.95rem; }
+  .mobile-interview-history-list summary small,
+  .mobile-interview-history-list summary b { font-size: 0.8rem; }
+
+  .mobile-interview-feedback-card,
+  .mobile-interview-syntax-active .mobile-interview-feedback-card {
+    gap: 14px;
+    padding: 24px 20px max(20px, env(safe-area-inset-bottom, 0px));
+  }
+
+  .mobile-interview-feedback-icon { width: 64px; height: 64px; font-size: 2rem; }
+  .mobile-interview-feedback-card h2,
+  .mobile-interview-syntax-active .mobile-interview-feedback-card h2 { font-size: 1.45rem; }
+  .mobile-interview-feedback-content > p:not(.mobile-interview-kicker),
+  .mobile-interview-syntax-active .mobile-interview-feedback-content > p:not(.mobile-interview-kicker) {
+    font-size: 1rem;
+    line-height: 1.55;
+  }
+  .mobile-interview-feedback-actions > button { min-height: 54px; font-size: 0.95rem; }
+  .mobile-interview-self-assessment button { min-height: 46px; font-size: 0.9rem; }
+
+  .mobile-coding-verification-card { gap: 14px; padding: 24px 20px; }
+  .mobile-coding-verification-card h2 { font-size: 1.4rem; }
+  .mobile-coding-verification-card > p:not(.mobile-coding-eyebrow) { font-size: 0.96rem; }
+  .mobile-coding-verification-actions .secondary-button { min-height: 50px; font-size: 0.9rem; }
+
+  .mobile-interview-time-picker-dialog {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: 16px;
+    padding: 20px;
+  }
+  .mobile-interview-time-picker-dialog > header { font-size: 1.1rem; }
+  .mobile-interview-time-picker-wheel-wrap { display: grid; min-height: 0; }
+  .mobile-interview-time-picker-wheel { height: 100%; min-height: 240px; }
+  .mobile-interview-time-picker-selection { top: calc(50% - 24px); height: 48px; }
+  .mobile-interview-time-picker-spacer { height: calc(50% - 24px); }
+  .mobile-interview-time-picker-option { height: 48px; font-size: 1rem; }
+  .mobile-interview-time-picker-dialog > footer button { min-width: 100px; min-height: 50px; }
+
+  .mobile-revision-sheet {
+    width: 100%;
+    height: min(96vh, 900px);
+    height: min(96dvh, 900px);
+    max-height: calc(100vh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+  .mobile-revision-sheet > header h2 { font-size: clamp(1.3rem, 5vw, 1.55rem); }
+  .mobile-revision-footer > button { min-height: 54px; font-size: 0.98rem; }
+
+  .mobile-coding-answer-overlay { padding-top: max(8px, env(safe-area-inset-top, 0px)); }
+  .mobile-coding-answer-sheet {
+    width: 100%;
+    height: min(96vh, 900px);
+    height: min(96dvh, 900px);
+    max-height: calc(100vh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+  .mobile-coding-answer-header { padding: 16px; }
+  .mobile-coding-answer-header h2 { font-size: 1.1rem; }
+  .mobile-coding-answer-content { padding: 16px; }
+  .mobile-coding-output-drawer {
+    max-height: min(60vh, 520px);
+    max-height: min(60dvh, 520px);
+    gap: 12px;
+    padding: 16px;
+  }
 }

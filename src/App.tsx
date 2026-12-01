@@ -2184,7 +2184,7 @@ export default function App() {
                   setShowAndroidRestorePrompt(false);
                   setGoogleBackupStatus('Restore skipped. You can restore the Drive backup later from Settings.');
                 }}>Not now</button>
-                <button className="primary-button" type="button" autoFocus onClick={() => {
+                <button className="primary-button" type="button" onClick={() => {
                   setShowAndroidRestorePrompt(false);
                   void handleGoogleDriveRestore();
                 }}>Restore</button>

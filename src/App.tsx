@@ -1990,8 +1990,8 @@ export default function App() {
                 <div className="google-backup-panel">
                   <h4>{hasAndroidBackupBridge ? 'Google Drive backup · Android' : 'Google Drive backup · Cloud'}</h4>
                   <p>{hasAndroidBackupBridge
-                    ? 'Save or restore one JSON backup in your Google Drive. Google authorization is requested natively when you choose an action; nothing syncs automatically.'
-                    : 'Save or restore a private cloud copy in the signed-in Google account. Nothing syncs automatically; choose when to upload or download.'}</p>
+                    ? 'Save or restore the same JSON backup used by the web app. Google authorization is requested natively when you choose an action; nothing syncs automatically.'
+                    : 'Save or restore the same Google Drive backup used by Android. Nothing syncs automatically; choose when to upload or download.'}</p>
                   {hasAndroidBackupBridge ? (
                     <>
                       {hasAndroidGoogleBridge && (
@@ -2118,6 +2118,9 @@ export default function App() {
                             <>
                               <strong>Backup found in Google Drive</strong>
                               <span>{googleDriveBackupDetails.fileName}</span>
+                              {googleDriveBackupDetails.isLegacyAppData && (
+                                <span>This older web-only backup can still be restored. Save again after restoring to share it with Android.</span>
+                              )}
                               <span>
                                 {googleDriveBackupDetails.modifiedTime
                                   ? `Last updated ${new Date(googleDriveBackupDetails.modifiedTime).toLocaleString()}`

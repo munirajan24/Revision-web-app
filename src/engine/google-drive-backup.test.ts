@@ -38,6 +38,7 @@ describe('Google Drive backup', () => {
 
     const account = await signInToGoogleDrive('client-id');
 
+    expect(requestedScopes).toContain('https://www.googleapis.com/auth/drive.file');
     expect(requestedScopes).toContain('https://www.googleapis.com/auth/drive.appdata');
     expect(requestedScopes).not.toContain('https://www.googleapis.com/auth/drive ');
     expect(requestedPrompt).toBe('select_account');
@@ -71,16 +72,22 @@ describe('Google Drive backup', () => {
     expect(account.email).toBe('user@example.com');
   });
 
-  it('creates a private app-data backup when none exists', async () => {
+  it('creates the same marked Drive backup used by Android when none exists', async () => {
     fetchMock
       .mockResolvedValueOnce({ ok: true, json: async () => ({ files: [] }) })
       .mockResolvedValueOnce({ ok: true });
 
     await saveGoogleDriveBackup('token', '{"version":3}');
 
+    const queryUrl = new URL(String(fetchMock.mock.calls[0][0]));
+    expect(queryUrl.searchParams.get('spaces')).toBe('drive');
+    expect(queryUrl.searchParams.get('q')).toBe(
+      "appProperties has { key='revisionAppBackup' and value='v1' } and trashed=false",
+    );
     const uploadCall = fetchMock.mock.calls[1];
     expect(String(uploadCall[0])).toContain('uploadType=multipart');
-    expect(uploadCall[1].body).toContain('"parents":["appDataFolder"]');
+    expect(uploadCall[1].body).toContain('"name":"RevisionAppBackup.json"');
+    expect(uploadCall[1].body).toContain('"appProperties":{"revisionAppBackup":"v1"}');
     expect(uploadCall[1].body).toContain('{"version":3}');
   });
 
@@ -90,7 +97,7 @@ describe('Google Drive backup', () => {
       json: async () => ({
         files: [{
           id: 'backup-id',
-          name: 'kotlin-interview-trainer-backup.json',
+          name: 'RevisionAppBackup.json',
           modifiedTime: '2026-11-25T00:00:00.000Z',
           size: '2048',
         }],
@@ -98,7 +105,7 @@ describe('Google Drive backup', () => {
     });
 
     await expect(checkGoogleDriveBackup('token')).resolves.toEqual({
-      fileName: 'kotlin-interview-trainer-backup.json',
+      fileName: 'RevisionAppBackup.json',
       modifiedTime: '2026-11-25T00:00:00.000Z',
       sizeBytes: 2048,
     });
@@ -106,19 +113,56 @@ describe('Google Drive backup', () => {
   });
 
   it('reports when no backup exists', async () => {
-    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ files: [] }) });
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ files: [] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ files: [] }) });
 
     await expect(checkGoogleDriveBackup('token')).resolves.toBeUndefined();
   });
 
-  it('restores the latest named backup from the app data folder', async () => {
+  it('restores the shared marked backup before checking the legacy app-data folder', async () => {
     fetchMock
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ files: [{ id: 'backup-id', name: 'kotlin-interview-trainer-backup.json' }] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ files: [{ id: 'backup-id', name: 'RevisionAppBackup.json' }] }) })
       .mockResolvedValueOnce({ ok: true, text: async () => '{"version":3}' });
 
     const backup = await restoreGoogleDriveBackup('token');
 
-    expect(backup).toEqual({ fileName: 'kotlin-interview-trainer-backup.json', serializedBackup: '{"version":3}' });
+    expect(backup).toEqual({ fileName: 'RevisionAppBackup.json', serializedBackup: '{"version":3}' });
+    expect(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('spaces')).toBe('drive');
     expect(String(fetchMock.mock.calls[1][0])).toContain('/backup-id?alt=media');
+  });
+
+  it('can still restore an older web-only app-data backup', async () => {
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ files: [] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ files: [{ id: 'legacy-id', name: 'kotlin-interview-trainer-backup.json' }] }) })
+      .mockResolvedValueOnce({ ok: true, text: async () => '{"version":3}' });
+
+    await expect(restoreGoogleDriveBackup('token')).resolves.toEqual({
+      fileName: 'kotlin-interview-trainer-backup.json',
+      serializedBackup: '{"version":3}',
+    });
+    expect(new URL(String(fetchMock.mock.calls[1][0])).searchParams.get('spaces')).toBe('appDataFolder');
+  });
+
+  it('reports legacy app-data backups so they can be moved to the shared file', async () => {
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ files: [] }) })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ files: [{ id: 'legacy-id', name: 'kotlin-interview-trainer-backup.json' }] }),
+      });
+
+    await expect(checkGoogleDriveBackup('token')).resolves.toMatchObject({
+      fileName: 'kotlin-interview-trainer-backup.json',
+      isLegacyAppData: true,
+    });
+  });
+
+  it('rejects invalid or oversized backups before upload', async () => {
+    await expect(saveGoogleDriveBackup('token', '{"version":99}')).rejects.toThrow('version is not supported');
+    await expect(saveGoogleDriveBackup('token', `{"version":3,"data":"${'x'.repeat(25 * 1024 * 1024)}"}`))
+      .rejects.toThrow('exceeds the supported size limit');
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

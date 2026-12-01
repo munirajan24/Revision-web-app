@@ -20,12 +20,14 @@ interface GoogleDriveFile {
   name: string;
   modifiedTime?: string;
   size?: string;
+  isLegacyAppData?: boolean;
 }
 
 export interface GoogleDriveBackupDetails {
   fileName: string;
   modifiedTime?: string;
   sizeBytes?: number;
+  isLegacyAppData?: boolean;
 }
 
 declare global {
@@ -45,8 +47,13 @@ declare global {
   }
 }
 
-const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
-const BACKUP_FILE_NAME = 'kotlin-interview-trainer-backup.json';
+const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const LEGACY_DRIVE_APPDATA_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
+const BACKUP_FILE_NAME = 'RevisionAppBackup.json';
+const LEGACY_BACKUP_FILE_NAME = 'kotlin-interview-trainer-backup.json';
+const BACKUP_MARKER_KEY = 'revisionAppBackup';
+const BACKUP_MARKER_VALUE = 'v1';
+const MAX_BACKUP_SIZE_BYTES = 25 * 1024 * 1024;
 const DRIVE_FILES_URL = 'https://www.googleapis.com/drive/v3/files';
 const DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 
@@ -74,7 +81,7 @@ export async function signInToGoogleDrive(clientId: string, prompt = 'select_acc
   const tokenResponse = await new Promise<GoogleTokenResponse>((resolve, reject) => {
     const tokenClient = tokenClientFactory({
       client_id: clientId,
-      scope: `openid email profile ${DRIVE_SCOPE}`,
+      scope: `openid email profile ${DRIVE_FILE_SCOPE} ${LEGACY_DRIVE_APPDATA_SCOPE}`,
       callback: resolve,
       error_callback: (error) => reject(new Error(error.message || 'Google sign-in was cancelled or failed.')),
     });
@@ -100,7 +107,8 @@ export async function signInToGoogleDrive(clientId: string, prompt = 'select_acc
 }
 
 export async function saveGoogleDriveBackup(accessToken: string, serializedBackup: string): Promise<void> {
-  const existingFile = await findGoogleDriveBackup(accessToken);
+  validateBackup(serializedBackup);
+  const existingFile = await findSharedGoogleDriveBackup(accessToken);
   const response = existingFile
     ? await fetch(`${DRIVE_UPLOAD_URL}/${encodeURIComponent(existingFile.id)}?uploadType=media`, {
       method: 'PATCH',
@@ -120,7 +128,11 @@ export async function saveGoogleDriveBackup(accessToken: string, serializedBacku
         '--revisionBackupBoundary',
         'Content-Type: application/json; charset=UTF-8',
         '',
-        JSON.stringify({ name: BACKUP_FILE_NAME, parents: ['appDataFolder'] }),
+        JSON.stringify({
+          name: BACKUP_FILE_NAME,
+          mimeType: 'application/json',
+          appProperties: { [BACKUP_MARKER_KEY]: BACKUP_MARKER_VALUE },
+        }),
         '--revisionBackupBoundary',
         'Content-Type: application/json',
         '',
@@ -140,6 +152,7 @@ export async function checkGoogleDriveBackup(accessToken: string): Promise<Googl
     fileName: file.name,
     ...(file.modifiedTime ? { modifiedTime: file.modifiedTime } : {}),
     ...(file.size && Number.isFinite(Number(file.size)) ? { sizeBytes: Number(file.size) } : {}),
+    ...(file.isLegacyAppData ? { isLegacyAppData: true } : {}),
   };
 }
 
@@ -152,16 +165,42 @@ export async function restoreGoogleDriveBackup(accessToken: string): Promise<{ f
   });
   if (!response.ok) throw await getGoogleApiError(response, 'Could not download the backup from Google Drive.');
 
-  return { fileName: backupFile.name, serializedBackup: await response.text() };
+  const serializedBackup = await response.text();
+  validateBackup(serializedBackup);
+  return { fileName: backupFile.name, serializedBackup };
 }
 
 async function findGoogleDriveBackup(accessToken: string): Promise<GoogleDriveFile | undefined> {
+  const sharedBackup = await findSharedGoogleDriveBackup(accessToken);
+  if (sharedBackup) return sharedBackup;
+
+  const legacyBackup = await findBackupByQuery(
+    accessToken,
+    'appDataFolder',
+    `name = '${LEGACY_BACKUP_FILE_NAME}' and trashed = false`,
+  );
+  return legacyBackup ? { ...legacyBackup, isLegacyAppData: true } : undefined;
+}
+
+async function findSharedGoogleDriveBackup(accessToken: string): Promise<GoogleDriveFile | undefined> {
+  return findBackupByQuery(
+    accessToken,
+    'drive',
+    `appProperties has { key='${BACKUP_MARKER_KEY}' and value='${BACKUP_MARKER_VALUE}' } and trashed=false`,
+  );
+}
+
+async function findBackupByQuery(
+  accessToken: string,
+  spaces: string,
+  query: string,
+): Promise<GoogleDriveFile | undefined> {
   const parameters = new URLSearchParams({
-    spaces: 'appDataFolder',
-    q: `name = '${BACKUP_FILE_NAME}' and trashed = false`,
+    spaces,
+    q: query,
     fields: 'files(id,name,modifiedTime,size)',
     orderBy: 'modifiedTime desc',
-    pageSize: '1',
+    pageSize: '10',
   });
   const response = await fetch(`${DRIVE_FILES_URL}?${parameters}`, {
     headers: { Authorization: `Bearer ${accessToken}` },
@@ -170,6 +209,22 @@ async function findGoogleDriveBackup(accessToken: string): Promise<GoogleDriveFi
 
   const result = await response.json() as { files?: GoogleDriveFile[] };
   return result.files?.[0];
+}
+
+function validateBackup(serializedBackup: string): void {
+  if (new TextEncoder().encode(serializedBackup).length > MAX_BACKUP_SIZE_BYTES) {
+    throw new Error('The Google Drive backup exceeds the supported size limit.');
+  }
+
+  let backup: unknown;
+  try {
+    backup = JSON.parse(serializedBackup);
+  } catch {
+    throw new Error('The Google Drive backup is not valid JSON.');
+  }
+  if (!isRecord(backup) || typeof backup.version !== 'number' || !Number.isInteger(backup.version) || backup.version < 1 || backup.version > 3) {
+    throw new Error('This Google Drive backup version is not supported.');
+  }
 }
 
 async function getGoogleApiError(response: Response, fallback: string): Promise<Error> {
@@ -181,4 +236,8 @@ async function getGoogleApiError(response: Response, fallback: string): Promise<
     detail = '';
   }
   return new Error(detail ? `${fallback} ${detail}` : `${fallback} (HTTP ${response.status})`);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

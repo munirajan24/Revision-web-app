@@ -4,7 +4,7 @@ import { getSyntaxReturnType, syntaxReference } from './data/syntax-reference';
 import { calculateMastery, getNextReviewDate } from './engine/mastery';
 import { getProblemImportanceLabel, normalizeProblemImportanceEntry, problemImportanceOptions, type ProblemImportance } from './engine/problem-importance';
 import { indentCodeSelection } from './engine/code-editor';
-import { createAppBackup, mergeInterviewStores, mergeJobApplicationStores, mergeProgressRecords, parseAppBackup, replaceProgressRecords, type AppBackupSection, type ParsedAppBackup } from './engine/app-backup';
+import { createAppBackup, hasMeaningfulAppProgress, mergeInterviewStores, mergeJobApplicationStores, mergeProgressRecords, parseAppBackup, replaceProgressRecords, type AppBackupSection, type ParsedAppBackup } from './engine/app-backup';
 import { loadCompleteRevisionProgress, mergeCompleteRevisionProgress, saveCompleteRevisionProgress } from './engine/complete-revision-progress';
 import { loadMobileInterviewBackup, loadMobileInterviewSession, mergeMobileInterviewBackups, pauseMobileInterviewSession, saveMobileInterviewBackup, saveMobileInterviewSession } from './engine/mobile-interview';
 import type { BackupTheme } from './engine/progress-transfer';
@@ -25,81 +25,114 @@ const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() ?? '';
 const GOOGLE_ACCOUNT_EMAIL_KEY = 'kotlin-interview-trainer-google-account-email';
 
 declare global {
+  interface AndroidNativeBridge {
+    postMessage: (serializedRequest: string) => void;
+    onmessage: ((event: MessageEvent<string>) => void) | null;
+  }
+
   interface Window {
-    AndroidBackup?: {
-      postMessage: (serializedRequest: string) => void;
-      onmessage: ((event: MessageEvent<string>) => void) | null;
-    };
+    AndroidBackup?: AndroidNativeBridge;
+    AndroidGoogleSignIn?: AndroidNativeBridge;
   }
 }
 
-interface AndroidBackupResponse {
+interface AndroidBridgeResponse {
   requestId: string;
   ok: boolean;
   fileName?: string;
   backup?: string;
+  exists?: boolean;
+  modifiedTime?: string;
+  sizeBytes?: number;
+  signedIn?: boolean;
+  id?: string;
+  email?: string;
+  displayName?: string;
+  photoUrl?: string;
   error?: string;
 }
 
-const pendingAndroidBackupRequests = new Map<string, {
-  resolve: (response: AndroidBackupResponse) => void;
+interface AndroidGoogleProfile {
+  id: string;
+  email: string;
+  displayName: string;
+  photoUrl: string;
+}
+
+const pendingAndroidRequests = new Map<string, {
+  resolve: (response: AndroidBridgeResponse) => void;
   reject: (error: Error) => void;
   timeoutId: number;
 }>();
 
-function requestAndroidBackup(action: 'save' | 'restore', backup?: string): Promise<AndroidBackupResponse> {
-  const bridge = window.AndroidBackup;
-  if (!bridge) return Promise.reject(new Error('Android backup is unavailable in this browser.'));
-
+function requestAndroidBridge(
+  bridge: AndroidNativeBridge | undefined,
+  action: string,
+  payload: Record<string, string> = {},
+): Promise<AndroidBridgeResponse> {
+  if (!bridge) return Promise.reject(new Error('This Android feature is unavailable in this browser.'));
   const requestId = typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
   return new Promise((resolve, reject) => {
     const timeoutId = window.setTimeout(() => {
-      pendingAndroidBackupRequests.delete(requestId);
-      reject(new Error('Android did not respond to the backup request. Try again.'));
+      pendingAndroidRequests.delete(requestId);
+      reject(new Error('Android did not respond to the request. Try again.'));
     }, 300_000);
-    pendingAndroidBackupRequests.set(requestId, { resolve, reject, timeoutId });
+    pendingAndroidRequests.set(requestId, { resolve, reject, timeoutId });
 
     try {
-      bridge.postMessage(JSON.stringify({ version: 1, requestId, action, backup }));
+      bridge.postMessage(JSON.stringify({ version: 1, requestId, action, ...payload }));
     } catch (error) {
       window.clearTimeout(timeoutId);
-      pendingAndroidBackupRequests.delete(requestId);
-      reject(error instanceof Error ? error : new Error('Could not send the backup request to Android.'));
+      pendingAndroidRequests.delete(requestId);
+      reject(error instanceof Error ? error : new Error('Could not send the request to Android.'));
     }
   });
 }
 
-function receiveAndroidBackupResponse(serializedResponse: string) {
-  let response: AndroidBackupResponse;
+function requestAndroidBackup(
+  action: 'save' | 'restore' | 'checkBackup' | 'exportFile' | 'importFile',
+  backup?: string,
+): Promise<AndroidBridgeResponse> {
+  return requestAndroidBridge(window.AndroidBackup, action, backup === undefined ? {} : { backup });
+}
+
+function requestAndroidGoogleSignIn(
+  action: 'getUser' | 'signIn' | 'signOut',
+): Promise<AndroidBridgeResponse> {
+  return requestAndroidBridge(window.AndroidGoogleSignIn, action);
+}
+
+function receiveAndroidBridgeResponse(serializedResponse: string) {
+  let response: AndroidBridgeResponse;
   try {
-    response = JSON.parse(serializedResponse) as AndroidBackupResponse;
+    response = JSON.parse(serializedResponse) as AndroidBridgeResponse;
   } catch {
-    pendingAndroidBackupRequests.forEach(({ reject, timeoutId }, requestId) => {
+    pendingAndroidRequests.forEach(({ reject, timeoutId }, requestId) => {
       window.clearTimeout(timeoutId);
-      pendingAndroidBackupRequests.delete(requestId);
-      reject(new Error('Android returned an invalid backup response.'));
+      pendingAndroidRequests.delete(requestId);
+      reject(new Error('Android returned an invalid response.'));
     });
     return;
   }
 
   if (typeof response.requestId !== 'string' || typeof response.ok !== 'boolean') {
-    pendingAndroidBackupRequests.forEach(({ reject, timeoutId }, requestId) => {
+    pendingAndroidRequests.forEach(({ reject, timeoutId }, requestId) => {
       window.clearTimeout(timeoutId);
-      pendingAndroidBackupRequests.delete(requestId);
-      reject(new Error('Android returned an incomplete backup response.'));
+      pendingAndroidRequests.delete(requestId);
+      reject(new Error('Android returned an incomplete response.'));
     });
     return;
   }
 
-  const pendingRequest = pendingAndroidBackupRequests.get(response.requestId);
+  const pendingRequest = pendingAndroidRequests.get(response.requestId);
   if (!pendingRequest) return;
   window.clearTimeout(pendingRequest.timeoutId);
-  pendingAndroidBackupRequests.delete(response.requestId);
+  pendingAndroidRequests.delete(response.requestId);
   if (!response.ok) {
-    pendingRequest.reject(new Error(response.error || 'Android could not complete the Google Drive operation.'));
+    pendingRequest.reject(new Error(response.error || 'Android could not complete the request.'));
     return;
   }
   pendingRequest.resolve(response);
@@ -365,6 +398,11 @@ export default function App() {
   const [googleAccount, setGoogleAccount] = useState<GoogleDriveAccount | null>(null);
   const [rememberedGoogleEmail, setRememberedGoogleEmail] = useState(() => localStorage.getItem(GOOGLE_ACCOUNT_EMAIL_KEY) ?? '');
   const [googleIdentityReady, setGoogleIdentityReady] = useState(false);
+  const [androidGoogleProfile, setAndroidGoogleProfile] = useState<AndroidGoogleProfile | null>(null);
+  const [androidGoogleProfileReady, setAndroidGoogleProfileReady] = useState(false);
+  const [androidDriveBackupState, setAndroidDriveBackupState] = useState<'unchecked' | 'checking' | 'missing' | 'exists'>('unchecked');
+  const [androidDriveBackupDetails, setAndroidDriveBackupDetails] = useState<GoogleDriveBackupDetails | null>(null);
+  const [showAndroidRestorePrompt, setShowAndroidRestorePrompt] = useState(false);
   const [googleBackupBusy, setGoogleBackupBusy] = useState(false);
   const [googleBackupStatus, setGoogleBackupStatus] = useState('');
   const [googleBackupError, setGoogleBackupError] = useState('');
@@ -397,9 +435,14 @@ export default function App() {
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
   const editorHighlightRef = useRef<HTMLPreElement | null>(null);
   const editorGutterRef = useRef<HTMLDivElement | null>(null);
+  const androidRestoreCheckAccountRef = useRef<string | null>(null);
+  const androidHasProgressRef = useRef(false);
+  const hasAndroidBackupBridge = typeof window !== 'undefined' && Boolean(window.AndroidBackup?.postMessage);
+  const hasAndroidGoogleBridge = typeof window !== 'undefined' && Boolean(window.AndroidGoogleSignIn?.postMessage);
+  const isAndroidNativeApp = hasAndroidBackupBridge && hasAndroidGoogleBridge;
 
   useEffect(() => {
-    if (!googleClientId) return;
+    if (!googleClientId || isAndroidNativeApp) return;
     let active = true;
     loadGoogleIdentityServices().then(() => {
       if (active) setGoogleIdentityReady(true);
@@ -407,16 +450,46 @@ export default function App() {
       if (active) setGoogleBackupError(error instanceof Error ? error.message : 'Google sign-in could not be loaded.');
     });
     return () => { active = false; };
+  }, [isAndroidNativeApp]);
+
+  useEffect(() => {
+    const backupBridge = window.AndroidBackup;
+    const googleBridge = window.AndroidGoogleSignIn;
+    if (!backupBridge && !googleBridge) return;
+    const handleMessage = (event: MessageEvent<string>) => receiveAndroidBridgeResponse(event.data);
+    if (backupBridge) backupBridge.onmessage = handleMessage;
+    if (googleBridge) googleBridge.onmessage = handleMessage;
+    return () => {
+      if (backupBridge?.onmessage === handleMessage) backupBridge.onmessage = null;
+      if (googleBridge?.onmessage === handleMessage) googleBridge.onmessage = null;
+    };
   }, []);
 
   useEffect(() => {
-    const bridge = window.AndroidBackup;
-    if (!bridge) return;
-    const handleMessage = (event: MessageEvent<string>) => receiveAndroidBackupResponse(event.data);
-    bridge.onmessage = handleMessage;
-    return () => {
-      if (bridge.onmessage === handleMessage) bridge.onmessage = null;
-    };
+    if (!window.AndroidGoogleSignIn?.postMessage) return;
+    let active = true;
+    requestAndroidGoogleSignIn('getUser')
+      .then((response) => {
+        if (!active) return;
+        if (response.signedIn) {
+          if (!response.email) throw new Error('Android returned a signed-in profile without an email address.');
+          setAndroidGoogleProfile({
+            id: response.id || response.email,
+            email: response.email,
+            displayName: response.displayName || '',
+            photoUrl: response.photoUrl || '',
+          });
+        } else {
+          setAndroidGoogleProfile(null);
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) setGoogleBackupError(error instanceof Error ? error.message : 'Could not check the Android Google account.');
+      })
+      .finally(() => {
+        if (active) setAndroidGoogleProfileReady(true);
+      });
+    return () => { active = false; };
   }, []);
 
   const selectedProblem = getProblemById(selectedProblemId) ?? problems[0];
@@ -813,9 +886,104 @@ export default function App() {
     mobileInterview: loadMobileInterviewBackup(localStorage),
   }, exportedAt.toISOString());
 
+  const hasMeaningfulLocalProgress = hasMeaningfulAppProgress(createCurrentBackup());
+  androidHasProgressRef.current = hasMeaningfulLocalProgress;
+
+  const refreshAndroidDriveBackupStatus = async () => {
+    setAndroidDriveBackupState('checking');
+    setAndroidDriveBackupDetails(null);
+    try {
+      const response = await requestAndroidBackup('checkBackup');
+      if (typeof response.exists !== 'boolean') {
+        throw new Error('Android returned incomplete Google Drive backup information.');
+      }
+      const details = response.exists
+        ? {
+            fileName: response.fileName ?? 'RevisionAppBackup.json',
+            modifiedTime: response.modifiedTime,
+            sizeBytes: response.sizeBytes,
+          }
+        : null;
+      setAndroidDriveBackupDetails(details);
+      setAndroidDriveBackupState(response.exists ? 'exists' : 'missing');
+      return details;
+    } catch (error) {
+      setAndroidDriveBackupState('unchecked');
+      setGoogleBackupError(error instanceof Error ? error.message : 'Could not check Google Drive for a backup.');
+      return null;
+    }
+  };
+
+  useEffect(() => {
+    if (!isAndroidNativeApp || !androidGoogleProfile || hasMeaningfulLocalProgress) return;
+    if (androidRestoreCheckAccountRef.current === androidGoogleProfile.id) return;
+    androidRestoreCheckAccountRef.current = androidGoogleProfile.id;
+    setGoogleBackupError('');
+    void refreshAndroidDriveBackupStatus()
+      .then((details) => {
+        if (details && !androidHasProgressRef.current) setShowAndroidRestorePrompt(true);
+      });
+  }, [isAndroidNativeApp, androidGoogleProfile?.id, hasMeaningfulLocalProgress]);
+
+  const handleAndroidGoogleSignIn = async () => {
+    setGoogleBackupBusy(true);
+    setGoogleBackupError('');
+    setGoogleBackupStatus('');
+    try {
+      const response = await requestAndroidGoogleSignIn('signIn');
+      if (!response.signedIn || !response.email) {
+        throw new Error('Android did not return a signed-in Google profile.');
+      }
+      const profile = {
+        id: response.id || response.email,
+        email: response.email,
+        displayName: response.displayName || '',
+        photoUrl: response.photoUrl || '',
+      };
+      setAndroidGoogleProfile(profile);
+      setAndroidGoogleProfileReady(true);
+      setGoogleBackupStatus(`Signed in as ${profile.email}.`);
+    } catch (error) {
+      setGoogleBackupError(error instanceof Error ? error.message : 'Native Google sign-in failed.');
+    } finally {
+      setGoogleBackupBusy(false);
+    }
+  };
+
+  const handleAndroidGoogleSignOut = async () => {
+    setGoogleBackupBusy(true);
+    setGoogleBackupError('');
+    setGoogleBackupStatus('');
+    try {
+      await requestAndroidGoogleSignIn('signOut');
+      setAndroidGoogleProfile(null);
+      setAndroidGoogleProfileReady(true);
+      setAndroidDriveBackupState('unchecked');
+      setAndroidDriveBackupDetails(null);
+      setShowAndroidRestorePrompt(false);
+      androidRestoreCheckAccountRef.current = null;
+      setGoogleBackupStatus('Signed out of Google on this device. Existing Drive backups were not changed.');
+    } catch (error) {
+      setGoogleBackupError(error instanceof Error ? error.message : 'Could not sign out of Google.');
+    } finally {
+      setGoogleBackupBusy(false);
+    }
+  };
+
   const exportProgress = () => {
     const exportedAt = new Date();
     const backup = createCurrentBackup(exportedAt);
+    if (hasAndroidBackupBridge) {
+      setGoogleBackupBusy(true);
+      setGoogleBackupError('');
+      setGoogleBackupStatus('');
+      void requestAndroidBackup('exportFile', JSON.stringify(backup, null, 2))
+        .then((response) => setGoogleBackupStatus(`Local backup saved as ${response.fileName ?? 'RevisionAppBackup.json'}.`))
+        .catch((error: unknown) => setGoogleBackupError(error instanceof Error ? error.message : 'Local backup export failed.'))
+        .finally(() => setGoogleBackupBusy(false));
+      return;
+    }
+
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
@@ -935,6 +1103,25 @@ export default function App() {
 
   const beginProgressImport = () => {
     setProgressImportStatus('');
+    if (hasAndroidBackupBridge) {
+      setGoogleBackupBusy(true);
+      setGoogleBackupError('');
+      void requestAndroidBackup('importFile')
+        .then((response) => {
+          const backup = parseAppBackup(response.backup ?? '', problems.map((problem) => problem.id));
+          if (!backup) {
+            throw new Error('This backup is invalid or unsupported. No data was changed.');
+          }
+          setPendingProgressImport({
+            fileName: response.fileName ?? 'RevisionAppBackup.json',
+            backup,
+          });
+        })
+        .catch((error: unknown) => setGoogleBackupError(error instanceof Error ? error.message : 'Local backup import failed.'))
+        .finally(() => setGoogleBackupBusy(false));
+      return;
+    }
+
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'application/json,.json';
@@ -1791,24 +1978,86 @@ export default function App() {
               <div className="option-row stacked">
                 <div className="local-backup-panel">
                   <h4>Local backup · This device</h4>
-                  <p>Export downloads a JSON file to this device. Import reads a JSON file from this device. These actions do not use Google Drive.</p>
+                  <p>{hasAndroidBackupBridge
+                    ? 'Choose a location to save a JSON backup or select a backup file to import. These actions do not require Google sign-in.'
+                    : 'Export downloads a JSON file to this device. Import reads a JSON file from this device. These actions do not use Google Drive.'}</p>
                   <div className="option-row google-backup-actions">
-                    <button className="secondary-button" type="button" onClick={exportProgress}>Export Local Backup</button>
-                    <button className="secondary-button" type="button" onClick={beginProgressImport}>Import Local Backup</button>
+                    <button className="secondary-button" type="button" disabled={googleBackupBusy} onClick={exportProgress}>Export Local Backup</button>
+                    <button className="secondary-button" type="button" disabled={googleBackupBusy} onClick={beginProgressImport}>Import Local Backup</button>
                   </div>
                   {progressImportStatus && <p className="progress-import-status" role="status">{progressImportStatus}</p>}
                 </div>
                 <div className="google-backup-panel">
-                  <h4>{window.AndroidBackup?.postMessage ? 'Save backup to Google Drive · Android' : 'Google Drive backup · Cloud'}</h4>
-                  <p>{window.AndroidBackup?.postMessage
+                  <h4>{hasAndroidBackupBridge ? 'Google Drive backup · Android' : 'Google Drive backup · Cloud'}</h4>
+                  <p>{hasAndroidBackupBridge
                     ? 'Save or restore one JSON backup in your Google Drive. Google authorization is requested natively when you choose an action; nothing syncs automatically.'
                     : 'Save or restore a private cloud copy in the signed-in Google account. Nothing syncs automatically; choose when to upload or download.'}</p>
-                  {window.AndroidBackup?.postMessage ? (
+                  {hasAndroidBackupBridge ? (
                     <>
-                      <button className="secondary-button" type="button" disabled={googleBackupBusy} onClick={handleGoogleDriveBackup}>
+                      {hasAndroidGoogleBridge && (
+                        <div className="android-google-account">
+                          <h5>Android Google account</h5>
+                          {!androidGoogleProfileReady
+                            ? <p className="progress-import-status" role="status">Checking the account signed in to Android…</p>
+                            : androidGoogleProfile
+                              ? (
+                                <div className="android-google-profile">
+                                  {androidGoogleProfile.photoUrl
+                                    ? <img src={androidGoogleProfile.photoUrl} alt="" referrerPolicy="no-referrer" />
+                                    : <span className="android-google-avatar" aria-hidden="true">{androidGoogleProfile.email.slice(0, 1).toUpperCase()}</span>}
+                                  <span>
+                                    <strong>{androidGoogleProfile.displayName || androidGoogleProfile.email}</strong>
+                                    <small>{androidGoogleProfile.email}</small>
+                                  </span>
+                                  <button className="text-action" type="button" disabled={googleBackupBusy} onClick={() => void handleAndroidGoogleSignOut()}>
+                                    Sign out
+                                  </button>
+                                </div>
+                              )
+                              : (
+                                <>
+                                  <p className="progress-import-status">No Google account is signed in to this app.</p>
+                                  <button className="secondary-button" type="button" disabled={googleBackupBusy} onClick={() => void handleAndroidGoogleSignIn()}>
+                                    {googleBackupBusy ? 'Signing in…' : 'Sign in with Google'}
+                                  </button>
+                                </>
+                              )}
+                        </div>
+                      )}
+                      {androidGoogleProfile && (
+                        <>
+                          <button className="secondary-button" type="button" disabled={googleBackupBusy} onClick={() => {
+                            setGoogleBackupBusy(true);
+                            setGoogleBackupError('');
+                            void refreshAndroidDriveBackupStatus().finally(() => setGoogleBackupBusy(false));
+                          }}>
+                            {androidDriveBackupState === 'checking' ? 'Checking…' : 'Check for a Drive backup'}
+                          </button>
+                          <div className={`google-drive-backup-details ${androidDriveBackupState === 'exists' ? 'is-present' : ''}`} role="status" aria-live="polite">
+                            {androidDriveBackupState === 'checking' && <span>Checking Google Drive for a backup…</span>}
+                            {androidDriveBackupState === 'unchecked' && <span>Backup status has not been checked.</span>}
+                            {androidDriveBackupState === 'missing' && <span>No backup found in this Google Drive account.</span>}
+                            {androidDriveBackupState === 'exists' && androidDriveBackupDetails && (
+                              <>
+                                <strong>Backup found in Google Drive</strong>
+                                <span>{androidDriveBackupDetails.fileName}</span>
+                                <span>
+                                  {androidDriveBackupDetails.modifiedTime
+                                    ? `Last updated ${new Date(androidDriveBackupDetails.modifiedTime).toLocaleString()}`
+                                    : 'Last-updated time unavailable'}
+                                  {androidDriveBackupDetails.sizeBytes !== undefined
+                                    ? ` · ${formatBackupFileSize(androidDriveBackupDetails.sizeBytes)}`
+                                    : ''}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </>
+                      )}
+                      <button className="secondary-button" type="button" disabled={googleBackupBusy || (hasAndroidGoogleBridge && !androidGoogleProfile)} onClick={handleGoogleDriveBackup}>
                         {googleBackupBusy ? 'Working…' : 'Save backup to Google Drive'}
                       </button>
-                      <button className="secondary-button" type="button" disabled={googleBackupBusy} onClick={handleGoogleDriveRestore}>
+                      <button className="secondary-button" type="button" disabled={googleBackupBusy || (hasAndroidGoogleBridge && !androidGoogleProfile)} onClick={handleGoogleDriveRestore}>
                         Restore from Google Drive
                       </button>
                       {googleBackupStatus && <p className="progress-import-status" role="status">{googleBackupStatus}</p>}
@@ -1916,6 +2165,30 @@ export default function App() {
         {view === 'mobile-interview' && (
           <Suspense fallback={<div className="feature-loading" role="status">Loading mobile interview…</div>}>
             <MobileInterview />
+        {showAndroidRestorePrompt && (
+          <div className="confirmation-overlay" onKeyDown={(event) => {
+            if (event.key === 'Escape') setShowAndroidRestorePrompt(false);
+          }}>
+            <section className="confirmation-dialog progress-import-dialog" role="dialog" aria-modal="true" aria-labelledby="android-restore-prompt-title" aria-describedby="android-restore-prompt-description">
+              <p className="eyebrow">Google Drive backup found</p>
+              <h2 id="android-restore-prompt-title">Restore your progress?</h2>
+              <p className="confirmation-copy" id="android-restore-prompt-description">
+                {androidDriveBackupDetails?.fileName ?? 'RevisionAppBackup.json'} is available in the Google account signed in to Android.
+                Your local data is currently empty. The backup will only be downloaded if you choose Restore.
+              </p>
+              <div className="confirmation-actions">
+                <button className="secondary-button" type="button" onClick={() => {
+                  setShowAndroidRestorePrompt(false);
+                  setGoogleBackupStatus('Restore skipped. You can restore the Drive backup later from Settings.');
+                }}>Not now</button>
+                <button className="primary-button" type="button" autoFocus onClick={() => {
+                  setShowAndroidRestorePrompt(false);
+                  void handleGoogleDriveRestore();
+                }}>Restore</button>
+              </div>
+            </section>
+          </div>
+        )}
           </Suspense>
         )}
         {pendingProgressImport && (

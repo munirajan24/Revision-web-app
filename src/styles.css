@@ -1273,6 +1273,15 @@ textarea, input, select { background: var(--input); color: var(--text); border: 
 .local-backup-panel h4, .local-backup-panel p, .google-backup-panel h4, .google-backup-panel p { margin: 0; }
 .local-backup-panel h4, .google-backup-panel h4 { font-size: 0.9rem; }
 .local-backup-panel > p:not(.progress-import-status), .google-backup-panel > p:not(.progress-import-status) { color: var(--muted); font-size: 0.78rem; line-height: 1.45; }
+.android-google-account { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); }
+.android-google-account h5 { margin: 0; font-size: 0.8rem; }
+.android-google-profile { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.android-google-profile img, .android-google-avatar { display: grid; width: 38px; min-width: 38px; height: 38px; place-items: center; border-radius: 50%; object-fit: cover; background: color-mix(in srgb, var(--primary) 15%, var(--card)); color: var(--primary); font-weight: 700; }
+.android-google-profile > span:nth-child(2) { display: grid; min-width: 0; gap: 2px; }
+.android-google-profile strong, .android-google-profile small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.android-google-profile strong { font-size: 0.82rem; }
+.android-google-profile small { color: var(--muted); font-size: 0.75rem; }
+.android-google-profile .text-action { margin-left: auto; }
 .google-backup-actions { flex-wrap: wrap; }
 .google-drive-backup-details { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 7px; color: var(--muted); font-size: 0.78rem; line-height: 1.45; overflow-wrap: anywhere; }
 .google-drive-backup-details.is-present { border-color: color-mix(in srgb, var(--success) 40%, var(--border)); background: color-mix(in srgb, var(--success) 6%, var(--card)); }

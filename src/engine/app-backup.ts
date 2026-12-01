@@ -49,6 +49,49 @@ export function createAppBackup(state: AppBackupState, exportedAt = new Date().t
   };
 }
 
+export function hasMeaningfulAppProgress(state: AppBackupState): boolean {
+  const hasCodingProgress = Object.values(state.coding.progress).some((record) => (
+    record.status !== undefined && record.status !== 'not_started'
+    || ['attempts', 'successfulAttempts', 'failedAttempts', 'hintsUsed', 'totalTimeSeconds'].some((field) => (
+      typeof record[field] === 'number' && record[field] > 0
+    ))
+    || record.solutionViewed === true
+    || record.bookmarked === true
+    || record.important === true
+    || record.importance !== undefined && record.importance !== null
+    || typeof record.notes === 'string' && record.notes.trim().length > 0
+    || typeof record.lastAttemptedAt === 'string'
+    || typeof record.nextReviewAt === 'string'
+  ));
+  const hasDrafts = Object.values(state.coding.drafts).some((draft) => draft.trim().length > 0);
+  const hasCompleteRevisionProgress = Object.values(state.completeRevisionProgress).some((entry) => (
+    entry.status === 'learning' || entry.status === 'mastered' || entry.bookmarked === true
+  ));
+  const hasInterviewProgress = state.interviews.interviews.length > 0;
+  const hasJobApplicationProgress = Object.values(state.jobApplications.completionByDate).some((day) => (
+    day.android.length > 0 || day.springBoot.length > 0
+  ));
+  const mobile = state.mobileInterview;
+  const hasMobileInterviewProgress = mobile.activeSession !== null
+    || mobile.history.length > 0
+    || mobile.schedules.length > 0
+    || Object.keys(mobile.questionStats.questions).length > 0
+    || mobile.questionStats.attendanceEvents.length > 0
+    || mobile.questionStats.skippedEvents.length > 0
+    || Object.keys(mobile.questionStats.answerEvents).length > 0
+    || mobile.learnProgress.tracks.length > 0
+    || Object.keys(mobile.revision?.questions ?? {}).length > 0
+    || Object.keys(mobile.revision?.assessmentEvents ?? {}).length > 0
+    || mobile.revision?.interviewDate !== null && mobile.revision?.interviewDate !== undefined;
+
+  return hasCodingProgress
+    || hasDrafts
+    || hasCompleteRevisionProgress
+    || hasInterviewProgress
+    || hasJobApplicationProgress
+    || hasMobileInterviewProgress;
+}
+
 export function parseAppBackup(serialized: string, problemIds: readonly number[]): ParsedAppBackup | undefined {
   let parsed: unknown;
   try {

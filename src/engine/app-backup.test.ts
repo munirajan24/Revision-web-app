@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAppBackup, mergeInterviewStores, mergeJobApplicationStores, parseAppBackup } from './app-backup';
+import { createAppBackup, hasMeaningfulAppProgress, mergeInterviewStores, mergeJobApplicationStores, parseAppBackup, type AppBackupState } from './app-backup';
 import type { InterviewStore } from './interviews';
 import type { JobApplicationStore } from './job-applications';
 import { emptySmartRevisionData } from './smart-revision';
@@ -83,7 +83,61 @@ const state = {
   },
 };
 
+const emptyState: AppBackupState = {
+  coding: {
+    progress: {
+      1: {
+        status: 'not_started',
+        attempts: 0,
+        successfulAttempts: 0,
+        failedAttempts: 0,
+        hintsUsed: 0,
+        totalTimeSeconds: 0,
+        confidence: 1,
+        reviewIntervalDays: 1,
+        solutionViewed: false,
+        bookmarked: false,
+        notes: '',
+      },
+    },
+    drafts: {},
+    theme: 'dark',
+    language: 'kotlin',
+    selectedProblemId: 1,
+    mode: 'practice',
+  },
+  completeRevisionProgress: {},
+  interviews: { version: 1, catalog: [], interviews: [] },
+  jobApplications: { version: 1, intervalDays: 2, startDate: '2026-10-06', completionByDate: {} },
+  mobileInterview: {
+    activeSession: null,
+    history: [],
+    schedules: [],
+    questionStats: {
+      version: 2,
+      questions: {},
+      attendanceEvents: [],
+      skippedEvents: [],
+      answerEvents: {},
+    },
+    learnProgress: { version: 1, tracks: [] },
+    revision: emptySmartRevisionData(),
+  },
+};
+
 describe('full application backup', () => {
+  it('does not count default-initialized stores as user progress', () => {
+    expect(hasMeaningfulAppProgress(emptyState)).toBe(false);
+  });
+
+  it('detects saved user data across backup sections', () => {
+    expect(hasMeaningfulAppProgress(state)).toBe(true);
+    expect(hasMeaningfulAppProgress({
+      ...emptyState,
+      coding: { ...emptyState.coding, drafts: { 1: 'fun solve() = 42' } },
+    })).toBe(true);
+  });
+
   it('exports and parses all local stores including the independent mobile interview calendar', () => {
     const backup = createAppBackup(state, '2026-10-06T12:00:00.000Z');
     const parsed = parseAppBackup(JSON.stringify(backup), [1, 2]);

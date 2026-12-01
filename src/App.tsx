@@ -24,6 +24,87 @@ const MobileInterview = lazy(() => import('./components/MobileInterview'));
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() ?? '';
 const GOOGLE_ACCOUNT_EMAIL_KEY = 'kotlin-interview-trainer-google-account-email';
 
+declare global {
+  interface Window {
+    AndroidBackup?: {
+      postMessage: (serializedRequest: string) => void;
+      onmessage: ((event: MessageEvent<string>) => void) | null;
+    };
+  }
+}
+
+interface AndroidBackupResponse {
+  requestId: string;
+  ok: boolean;
+  fileName?: string;
+  backup?: string;
+  error?: string;
+}
+
+const pendingAndroidBackupRequests = new Map<string, {
+  resolve: (response: AndroidBackupResponse) => void;
+  reject: (error: Error) => void;
+  timeoutId: number;
+}>();
+
+function requestAndroidBackup(action: 'save' | 'restore', backup?: string): Promise<AndroidBackupResponse> {
+  const bridge = window.AndroidBackup;
+  if (!bridge) return Promise.reject(new Error('Android backup is unavailable in this browser.'));
+
+  const requestId = typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+  return new Promise((resolve, reject) => {
+    const timeoutId = window.setTimeout(() => {
+      pendingAndroidBackupRequests.delete(requestId);
+      reject(new Error('Android did not respond to the backup request. Try again.'));
+    }, 300_000);
+    pendingAndroidBackupRequests.set(requestId, { resolve, reject, timeoutId });
+
+    try {
+      bridge.postMessage(JSON.stringify({ version: 1, requestId, action, backup }));
+    } catch (error) {
+      window.clearTimeout(timeoutId);
+      pendingAndroidBackupRequests.delete(requestId);
+      reject(error instanceof Error ? error : new Error('Could not send the backup request to Android.'));
+    }
+  });
+}
+
+function receiveAndroidBackupResponse(serializedResponse: string) {
+  let response: AndroidBackupResponse;
+  try {
+    response = JSON.parse(serializedResponse) as AndroidBackupResponse;
+  } catch {
+    pendingAndroidBackupRequests.forEach(({ reject, timeoutId }, requestId) => {
+      window.clearTimeout(timeoutId);
+      pendingAndroidBackupRequests.delete(requestId);
+      reject(new Error('Android returned an invalid backup response.'));
+    });
+    return;
+  }
+
+  if (typeof response.requestId !== 'string' || typeof response.ok !== 'boolean') {
+    pendingAndroidBackupRequests.forEach(({ reject, timeoutId }, requestId) => {
+      window.clearTimeout(timeoutId);
+      pendingAndroidBackupRequests.delete(requestId);
+      reject(new Error('Android returned an incomplete backup response.'));
+    });
+    return;
+  }
+
+  const pendingRequest = pendingAndroidBackupRequests.get(response.requestId);
+  if (!pendingRequest) return;
+  window.clearTimeout(pendingRequest.timeoutId);
+  pendingAndroidBackupRequests.delete(response.requestId);
+  if (!response.ok) {
+    pendingRequest.reject(new Error(response.error || 'Android could not complete the Google Drive operation.'));
+    return;
+  }
+  pendingRequest.resolve(response);
+}
+
 type View = 'dashboard' | 'questions' | 'practice' | 'keywords' | 'reference' | 'analytics' | 'interviews' | 'complete-revision' | 'sample-interview' | 'mobile-interview' | 'android-concepts' | 'android-quick-review' | 'settings';
 type AppLanguage = 'kotlin' | 'java';
 type TrainingMode = 'learning' | 'practice';
@@ -326,6 +407,16 @@ export default function App() {
       if (active) setGoogleBackupError(error instanceof Error ? error.message : 'Google sign-in could not be loaded.');
     });
     return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    const bridge = window.AndroidBackup;
+    if (!bridge) return;
+    const handleMessage = (event: MessageEvent<string>) => receiveAndroidBackupResponse(event.data);
+    bridge.onmessage = handleMessage;
+    return () => {
+      if (bridge.onmessage === handleMessage) bridge.onmessage = null;
+    };
   }, []);
 
   const selectedProblem = getProblemById(selectedProblemId) ?? problems[0];
@@ -787,6 +878,12 @@ export default function App() {
     setGoogleBackupError('');
     setGoogleBackupStatus('');
     try {
+      if (window.AndroidBackup?.postMessage) {
+        const result = await requestAndroidBackup('save', JSON.stringify(createCurrentBackup(), null, 2));
+        setGoogleBackupStatus(`Backup saved to Google Drive as ${result.fileName ?? 'RevisionAppBackup.json'}.`);
+        return;
+      }
+
       const account = googleAccount && googleAccount.expiresAt > Date.now() + 60_000
         ? googleAccount
         : await signInToGoogleDrive(googleClientId, '');
@@ -806,6 +903,17 @@ export default function App() {
     setGoogleBackupError('');
     setGoogleBackupStatus('');
     try {
+      if (window.AndroidBackup?.postMessage) {
+        const result = await requestAndroidBackup('restore');
+        const backup = parseAppBackup(result.backup ?? '', problems.map((problem) => problem.id));
+        if (!backup) {
+          throw new Error('The Google Drive backup is invalid or unsupported. No data was changed.');
+        }
+        setPendingProgressImport({ fileName: result.fileName ?? 'RevisionAppBackup.json', backup });
+        setGoogleBackupStatus('Backup loaded from Google Drive. Choose Merge / Add or Replace to continue.');
+        return;
+      }
+
       const account = googleAccount && googleAccount.expiresAt > Date.now() + 60_000
         ? googleAccount
         : await signInToGoogleDrive(googleClientId, '');
@@ -1691,75 +1799,92 @@ export default function App() {
                   {progressImportStatus && <p className="progress-import-status" role="status">{progressImportStatus}</p>}
                 </div>
                 <div className="google-backup-panel">
-                  <h4>Google Drive backup · Cloud</h4>
-                  <p>Save or restore a private cloud copy in the signed-in Google account. Nothing syncs automatically; choose when to upload or download.</p>
-                  {!googleClientId
-                    ? <p className="progress-import-status">Google Drive is not configured in this build. Add VITE_GOOGLE_CLIENT_ID to the Render environment and redeploy.</p>
-                    : googleAccount
-                      ? <p className="progress-import-status">Signed in as {googleAccount.email}.</p>
-                      : rememberedGoogleEmail
-                        ? <p className="progress-import-status">Account remembered on this device: {rememberedGoogleEmail}. Access is requested again securely after refresh.</p>
-                      : null}
-                  {googleClientId && !googleAccount && rememberedGoogleEmail && (
-                    <div className="option-row google-backup-actions">
-                      <button className="secondary-button" type="button" disabled={!googleIdentityReady || googleBackupBusy} onClick={continueWithRememberedGoogleAccount}>
-                        {googleBackupBusy ? 'Connecting…' : `Continue as ${rememberedGoogleEmail}`}
-                      </button>
-                      <button className="text-action" type="button" disabled={googleBackupBusy} onClick={signInForGoogleBackup}>Choose another account</button>
-                      <button className="text-action" type="button" disabled={googleBackupBusy} onClick={forgetGoogleAccount}>Log out</button>
-                    </div>
-                  )}
-                  {googleClientId && !googleAccount && (
-                    rememberedGoogleEmail
-                      ? null
-                      : <button className="secondary-button" type="button" disabled={!googleIdentityReady || googleBackupBusy} onClick={signInForGoogleBackup}>
-                        {googleBackupBusy ? 'Connecting…' : 'Sign in with Google'}
-                      </button>
-                  )}
-                  {googleClientId && googleAccount && (
-                    <div className="option-row google-backup-actions">
-                      <button className="secondary-button" type="button" disabled={googleBackupBusy} onClick={() => {
-                        setGoogleBackupBusy(true);
-                        setGoogleBackupError('');
-                        void getValidGoogleDriveAccount()
-                          .then((account) => refreshGoogleDriveBackupStatus(account.accessToken))
-                          .catch((error: unknown) => setGoogleBackupError(error instanceof Error ? error.message : 'Could not reconnect to Google Drive.'))
-                          .finally(() => setGoogleBackupBusy(false));
-                      }}>
-                        {googleDriveBackupState === 'checking' ? 'Checking…' : 'Refresh backup status'}
-                      </button>
+                  <h4>{window.AndroidBackup?.postMessage ? 'Save backup to Google Drive · Android' : 'Google Drive backup · Cloud'}</h4>
+                  <p>{window.AndroidBackup?.postMessage
+                    ? 'Save or restore one JSON backup in your Google Drive. Google authorization is requested natively when you choose an action; nothing syncs automatically.'
+                    : 'Save or restore a private cloud copy in the signed-in Google account. Nothing syncs automatically; choose when to upload or download.'}</p>
+                  {window.AndroidBackup?.postMessage ? (
+                    <>
                       <button className="secondary-button" type="button" disabled={googleBackupBusy} onClick={handleGoogleDriveBackup}>
-                        {googleBackupBusy ? 'Working…' : 'Save to Google Drive'}
+                        {googleBackupBusy ? 'Working…' : 'Save backup to Google Drive'}
                       </button>
                       <button className="secondary-button" type="button" disabled={googleBackupBusy} onClick={handleGoogleDriveRestore}>
                         Restore from Google Drive
                       </button>
-                      <button className="text-action" type="button" disabled={googleBackupBusy} onClick={forgetGoogleAccount}>Log out</button>
-                    </div>
-                  )}
-                  {googleClientId && googleAccount && (
-                    <div className={`google-drive-backup-details ${googleDriveBackupState === 'exists' ? 'is-present' : ''}`} role="status" aria-live="polite">
-                      {googleDriveBackupState === 'checking' && <span>Checking Google Drive for a backup…</span>}
-                      {googleDriveBackupState === 'unchecked' && <span>Backup status has not been checked.</span>}
-                      {googleDriveBackupState === 'missing' && <span>No backup found in this Google Drive account.</span>}
-                      {googleDriveBackupState === 'exists' && googleDriveBackupDetails && (
-                        <>
-                          <strong>Backup found in Google Drive</strong>
-                          <span>{googleDriveBackupDetails.fileName}</span>
-                          <span>
-                            {googleDriveBackupDetails.modifiedTime
-                              ? `Last updated ${new Date(googleDriveBackupDetails.modifiedTime).toLocaleString()}`
-                              : 'Last-updated time unavailable'}
-                            {googleDriveBackupDetails.sizeBytes !== undefined
-                              ? ` · ${formatBackupFileSize(googleDriveBackupDetails.sizeBytes)}`
-                              : ''}
-                          </span>
-                        </>
+                      {googleBackupStatus && <p className="progress-import-status" role="status">{googleBackupStatus}</p>}
+                      {googleBackupError && <p className="google-backup-error" role="alert">{googleBackupError}</p>}
+                    </>
+                  ) : (
+                    <>
+                      {!googleClientId
+                        ? <p className="progress-import-status">Google Drive is not configured in this build. Add VITE_GOOGLE_CLIENT_ID to the Render environment and redeploy.</p>
+                        : googleAccount
+                          ? <p className="progress-import-status">Signed in as {googleAccount.email}.</p>
+                          : rememberedGoogleEmail
+                            ? <p className="progress-import-status">Account remembered on this device: {rememberedGoogleEmail}. Access is requested again securely after refresh.</p>
+                            : null}
+                      {googleClientId && !googleAccount && rememberedGoogleEmail && (
+                        <div className="option-row google-backup-actions">
+                          <button className="secondary-button" type="button" disabled={!googleIdentityReady || googleBackupBusy} onClick={continueWithRememberedGoogleAccount}>
+                            {googleBackupBusy ? 'Connecting…' : `Continue as ${rememberedGoogleEmail}`}
+                          </button>
+                          <button className="text-action" type="button" disabled={googleBackupBusy} onClick={signInForGoogleBackup}>Choose another account</button>
+                          <button className="text-action" type="button" disabled={googleBackupBusy} onClick={forgetGoogleAccount}>Log out</button>
+                        </div>
                       )}
-                    </div>
+                      {googleClientId && !googleAccount && (
+                        rememberedGoogleEmail
+                          ? null
+                          : <button className="secondary-button" type="button" disabled={!googleIdentityReady || googleBackupBusy} onClick={signInForGoogleBackup}>
+                            {googleBackupBusy ? 'Connecting…' : 'Sign in with Google'}
+                          </button>
+                      )}
+                      {googleClientId && googleAccount && (
+                        <div className="option-row google-backup-actions">
+                          <button className="secondary-button" type="button" disabled={googleBackupBusy} onClick={() => {
+                            setGoogleBackupBusy(true);
+                            setGoogleBackupError('');
+                            void getValidGoogleDriveAccount()
+                              .then((account) => refreshGoogleDriveBackupStatus(account.accessToken))
+                              .catch((error: unknown) => setGoogleBackupError(error instanceof Error ? error.message : 'Could not reconnect to Google Drive.'))
+                              .finally(() => setGoogleBackupBusy(false));
+                          }}>
+                            {googleDriveBackupState === 'checking' ? 'Checking…' : 'Refresh backup status'}
+                          </button>
+                          <button className="secondary-button" type="button" disabled={googleBackupBusy} onClick={handleGoogleDriveBackup}>
+                            {googleBackupBusy ? 'Working…' : 'Save to Google Drive'}
+                          </button>
+                          <button className="secondary-button" type="button" disabled={googleBackupBusy} onClick={handleGoogleDriveRestore}>
+                            Restore from Google Drive
+                          </button>
+                          <button className="text-action" type="button" disabled={googleBackupBusy} onClick={forgetGoogleAccount}>Log out</button>
+                        </div>
+                      )}
+                      {googleClientId && googleAccount && (
+                        <div className={`google-drive-backup-details ${googleDriveBackupState === 'exists' ? 'is-present' : ''}`} role="status" aria-live="polite">
+                          {googleDriveBackupState === 'checking' && <span>Checking Google Drive for a backup…</span>}
+                          {googleDriveBackupState === 'unchecked' && <span>Backup status has not been checked.</span>}
+                          {googleDriveBackupState === 'missing' && <span>No backup found in this Google Drive account.</span>}
+                          {googleDriveBackupState === 'exists' && googleDriveBackupDetails && (
+                            <>
+                              <strong>Backup found in Google Drive</strong>
+                              <span>{googleDriveBackupDetails.fileName}</span>
+                              <span>
+                                {googleDriveBackupDetails.modifiedTime
+                                  ? `Last updated ${new Date(googleDriveBackupDetails.modifiedTime).toLocaleString()}`
+                                  : 'Last-updated time unavailable'}
+                                {googleDriveBackupDetails.sizeBytes !== undefined
+                                  ? ` · ${formatBackupFileSize(googleDriveBackupDetails.sizeBytes)}`
+                                  : ''}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      )}
+                      {googleBackupStatus && <p className="progress-import-status" role="status">{googleBackupStatus}</p>}
+                      {googleBackupError && <p className="google-backup-error" role="alert">{googleBackupError}</p>}
+                    </>
                   )}
-                  {googleBackupStatus && <p className="progress-import-status" role="status">{googleBackupStatus}</p>}
-                  {googleBackupError && <p className="google-backup-error" role="alert">{googleBackupError}</p>}
                 </div>
                 <button className="danger-button" type="button" onClick={() => {
                   if (window.confirm('Reset all progress?')) {

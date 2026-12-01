@@ -870,6 +870,7 @@ textarea, input, select { background: var(--input); color: var(--text); border: 
 .secondary-button { background: transparent; color: var(--text); border-color: var(--border); }
 .danger-button { background: rgba(255, 107, 107, 0.12); color: var(--danger); border-color: rgba(255, 107, 107, 0.22); }
 .content-grid, .questions-layout, .keywords-layout, .settings-layout, .practice-layout { display: grid; gap: 18px; }
+.settings-layout { grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .dashboard-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); }
 .card {
   background: var(--card);
@@ -896,6 +897,7 @@ textarea, input, select { background: var(--input); color: var(--text); border: 
 .wide-panel { grid-column: span 8; }
 .section-panel:nth-child(2) { grid-column: span 4; }
 .section-panel:nth-child(3) { grid-column: span 4; }
+.settings-layout > .section-panel { grid-column: 1 / -1; min-width: 0; }
 .list-view { margin: 0; padding-left: 18px; line-height: 1.8; }
 .list-view.compact { list-style: none; padding: 0; }
 .list-view.compact li {
@@ -1268,7 +1270,7 @@ textarea, input, select { background: var(--input); color: var(--text); border: 
 .chart-bar { height: 12px; border-radius: 999px; background: rgba(255,255,255,0.06); overflow: hidden; }
 .chart-bar span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--primary), var(--success)); }
 .option-row.stacked { flex-direction: column; align-items: flex-start; }
-.local-backup-panel, .google-backup-panel { display: grid; gap: 8px; width: 100%; padding: 14px; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--primary) 4%, var(--card)); }
+.local-backup-panel, .google-backup-panel { display: grid; gap: 8px; width: 100%; min-width: 0; max-width: 100%; padding: 14px; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--primary) 4%, var(--card)); overflow-wrap: anywhere; }
 .local-backup-panel { background: color-mix(in srgb, var(--text) 3%, var(--card)); }
 .local-backup-panel h4, .local-backup-panel p, .google-backup-panel h4, .google-backup-panel p { margin: 0; }
 .local-backup-panel h4, .google-backup-panel h4 { font-size: 0.9rem; }
@@ -1286,7 +1288,7 @@ textarea, input, select { background: var(--input); color: var(--text); border: 
 .google-drive-backup-details { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 7px; color: var(--muted); font-size: 0.78rem; line-height: 1.45; overflow-wrap: anywhere; }
 .google-drive-backup-details.is-present { border-color: color-mix(in srgb, var(--success) 40%, var(--border)); background: color-mix(in srgb, var(--success) 6%, var(--card)); }
 .google-drive-backup-details strong { color: var(--success); }
-.google-backup-error { margin: 0; color: var(--danger); font-size: 0.78rem; line-height: 1.45; }
+.google-backup-error { min-width: 0; margin: 0; color: var(--danger); font-size: 0.78rem; line-height: 1.45; overflow-wrap: anywhere; }
 .mode-switch {
   display: inline-flex;
   gap: 4px;

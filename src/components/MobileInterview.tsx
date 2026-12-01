@@ -93,9 +93,36 @@ interface SyntaxSelectableBankQuestion extends SyntaxSelectorQuestion {
 const QUESTION_TIME_OPTIONS = [30, ...Array.from({ length: 30 }, (_, index) => (index + 1) * 60)];
 const QUESTION_TIME_OPTION_ROW_HEIGHT = 48;
 
+function getMobileInterviewScreenFromHistoryState(state: unknown): MobileInterviewScreen | null {
+  if (!state || typeof state !== 'object') return null;
+  const screen = (state as Record<string, unknown>).mobileInterviewScreen;
+  switch (screen) {
+    case 'home':
+    case 'practice':
+    case 'sets':
+    case 'history':
+    case 'revision':
+    case 'syntax':
+    case 'session':
+    case 'recap':
+      return screen;
+    default:
+      return null;
+  }
+}
+
+function withMobileInterviewScreen(state: unknown, screen: MobileInterviewScreen): Record<string, unknown> {
+  const stateObject = state && typeof state === 'object'
+    ? state as Record<string, unknown>
+    : {};
+  return { ...stateObject, mobileInterviewScreen: screen };
+}
+
 export default function MobileInterview() {
   const [session, setSession] = useState<MobileInterviewSession | null>(() => loadMobileInterviewSession(localStorage));
   const [screen, setScreen] = useState<MobileInterviewScreen>(() => {
+    const historyScreen = getMobileInterviewScreenFromHistoryState(window.history.state);
+    if (historyScreen) return historyScreen;
     const mode = new URLSearchParams(window.location.search).get('mode');
     return mode === 'revision' ? 'revision' : mode === 'syntax' ? 'syntax' : 'home';
   });
@@ -154,6 +181,7 @@ export default function MobileInterview() {
   const longPressOrigin = useRef<{ x: number; y: number } | null>(null);
   const longPressPointerType = useRef('');
   const longPressHandled = useRef(false);
+  const skipSessionPauseOnHistoryBackRef = useRef(false);
   const [feedback, setFeedback] = useState<{ promptId: string; result: 'correct' | 'incorrect' | 'submitted' | 'skipped'; reveal: boolean; answerViewed: boolean } | null>(null);
   const androidCodeTextareaRef = useRef<HTMLTextAreaElement>(null);
   const selectedSets = useMemo(
@@ -267,6 +295,52 @@ export default function MobileInterview() {
     : Math.floor((new Date(revisionData.interviewDate).setHours(0, 0, 0, 0) - new Date(clockNow).setHours(0, 0, 0, 0)) / DAY_MS);
   const calendarDays = useMemo(() => getCalendarDays(calendarMonth), [calendarMonth]);
 
+  useEffect(() => {
+    window.history.replaceState(
+      withMobileInterviewScreen(window.history.state, screen),
+      '',
+      window.location.href,
+    );
+  }, []);
+
+  const navigateToScreen = (
+    nextScreen: MobileInterviewScreen,
+    mode?: string | null,
+    replace = false,
+  ) => {
+    const url = new URL(window.location.href);
+    if (mode === null) url.searchParams.delete('mode');
+    else if (mode) url.searchParams.set('mode', mode);
+
+    const nextState = withMobileInterviewScreen(window.history.state, nextScreen);
+    if (replace) {
+      delete nextState.previousMobileInterviewScreen;
+    } else {
+      nextState.previousMobileInterviewScreen = screen;
+    }
+
+    if (url.href !== window.location.href || nextScreen !== screen) {
+      window.history[replace ? 'replaceState' : 'pushState'](nextState, '', url);
+    }
+    setScreen(nextScreen);
+  };
+
+  const goBackToScreen = (fallback: MobileInterviewScreen, mode?: string | null) => {
+    const state = window.history.state;
+    const previousScreen = state && typeof state === 'object'
+      ? (state as Record<string, unknown>).previousMobileInterviewScreen
+      : null;
+    if (getMobileInterviewScreenFromHistoryState({ mobileInterviewScreen: previousScreen })) {
+      window.history.back();
+      return true;
+    } else {
+      navigateToScreen(fallback, mode, true);
+      return false;
+    }
+  };
+
+  const enterSessionScreen = () => navigateToScreen('session');
+
   const updateLearnMode = (enabled: boolean, addHistoryEntry = true) => {
     if (enabled && session?.status === 'running') {
       if (!window.confirm('Enter Learn & Q&A? The current interview question will be paused.')) return;
@@ -283,7 +357,10 @@ export default function MobileInterview() {
     const url = new URL(window.location.href);
     if (enabled) url.searchParams.set('mode', 'learn');
     else url.searchParams.delete('mode');
-    window.history[addHistoryEntry ? 'pushState' : 'replaceState']({}, '', url);
+    const nextState = withMobileInterviewScreen(window.history.state, screen);
+    if (addHistoryEntry) nextState.previousMobileInterviewScreen = screen;
+    else delete nextState.previousMobileInterviewScreen;
+    window.history[addHistoryEntry ? 'pushState' : 'replaceState'](nextState, '', url);
   };
 
   const updateRevisionMode = (enabled: boolean) => {
@@ -301,14 +378,11 @@ export default function MobileInterview() {
       }
     }
     setLearnMode(false);
-    setScreen(enabled ? 'revision' : 'home');
-    const url = new URL(window.location.href);
-    if (enabled) url.searchParams.set('mode', 'revision');
-    else url.searchParams.delete('mode');
-    window.history.pushState({}, '', url);
+    if (enabled) navigateToScreen('revision', 'revision');
+    else goBackToScreen('home', null);
   };
 
-  const updateSyntaxMode = (enabled: boolean, addHistoryEntry = true) => {
+  const updateSyntaxMode = (enabled: boolean) => {
     if (enabled && session?.status === 'running') {
       if (!window.confirm('Enter Syntax Drill? The current interview will be paused and kept for later.')) return;
       const paused = pauseMobileInterviewSession(session);
@@ -321,23 +395,33 @@ export default function MobileInterview() {
       }
     }
     setLearnMode(false);
-    setScreen(enabled ? 'syntax' : 'home');
-    const url = new URL(window.location.href);
-    if (enabled) url.searchParams.set('mode', 'syntax');
-    else url.searchParams.delete('mode');
-    window.history[addHistoryEntry ? 'pushState' : 'replaceState']({}, '', url);
+    if (enabled) navigateToScreen('syntax', 'syntax');
+    else goBackToScreen('home', null);
   };
 
   useEffect(() => {
-    const onPopState = () => {
+    const onPopState = (event: PopStateEvent) => {
       const mode = new URLSearchParams(window.location.search).get('mode');
       const nextLearnMode = mode === 'learn';
+      const nextScreen = getMobileInterviewScreenFromHistoryState(event.state)
+        ?? (mode === 'revision' ? 'revision' : mode === 'syntax' ? 'syntax' : 'home');
       setLearnMode(nextLearnMode);
-      setScreen(mode === 'revision' ? 'revision' : mode === 'syntax' ? 'syntax' : 'home');
+      const skipPause = skipSessionPauseOnHistoryBackRef.current;
+      skipSessionPauseOnHistoryBackRef.current = false;
+      if (!skipPause && screen === 'session' && nextScreen !== 'session' && session?.status === 'running') {
+        const pausedSession = pauseMobileInterviewSession(session);
+        setSession(pausedSession);
+        try {
+          saveMobileInterviewSession(localStorage, pausedSession);
+        } catch {
+          setStorageError('The interview could not be saved after leaving the session. Stay on this page and try again.');
+        }
+      }
+      setScreen(nextScreen);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [screen, session]);
 
   useEffect(() => {
     try {
@@ -413,7 +497,7 @@ export default function MobileInterview() {
   useEffect(() => {
     if (!session || session.status !== 'finished') return;
     setHistory((current) => current.some((entry) => entry.id === session.id) ? current : [session, ...current]);
-    setScreen('recap');
+    navigateToScreen('recap');
     if (session.scheduleId) {
       setSchedules((current) => current.map((schedule) => schedule.id === session.scheduleId
         ? { ...schedule, status: 'completed', completedAt: session.finishedAt ?? Date.now() }
@@ -660,7 +744,7 @@ export default function MobileInterview() {
     }));
     setImportantOnly(false);
     setFeedback(null);
-    setScreen('session');
+    enterSessionScreen();
   };
 
   const openRevisionSetup = () => {
@@ -717,7 +801,7 @@ export default function MobileInterview() {
     ));
     setImportantOnly(false);
     setFeedback(null);
-    setScreen('session');
+    enterSessionScreen();
   };
 
   const changeRevisionSlots = (key: 'due' | 'weak' | 'new', delta: number) => {
@@ -779,7 +863,7 @@ export default function MobileInterview() {
     setLearnResumeStageId('');
     setImportantOnly(false);
     setFeedback(null);
-    setScreen('session');
+    enterSessionScreen();
   };
 
   const beginSyntaxSession = () => {
@@ -857,7 +941,7 @@ export default function MobileInterview() {
     ));
     setImportantOnly(false);
     setFeedback(null);
-    setScreen('session');
+    enterSessionScreen();
   };
 
   const updatePrompt = useCallback((promptId: string, update: Partial<MobileInterviewPrompt>) => {
@@ -1152,20 +1236,30 @@ export default function MobileInterview() {
         return;
       }
       setSession(paused);
+      skipSessionPauseOnHistoryBackRef.current = true;
     }
     setFeedback(null);
     if (session?.mode === 'learn') setLearnResumeTrackId('');
-    setScreen(session?.mode === 'revision' ? 'revision' : session?.mode === 'syntax' ? 'syntax' : 'home');
+    const navigatedBack = goBackToScreen(
+      session?.mode === 'revision' ? 'revision' : session?.mode === 'syntax' ? 'syntax' : 'home',
+      session?.mode === 'revision' ? 'revision' : session?.mode === 'syntax' ? 'syntax' : null,
+    );
+    if (!navigatedBack) skipSessionPauseOnHistoryBackRef.current = false;
   };
 
   const abortSession = () => {
     const flowName = session?.mode === 'revision' ? 'revision' : session?.mode === 'syntax' ? 'Syntax Drill' : 'interview';
     if (!session || !window.confirm(`Abort this ${flowName}? Your current answers and this attempt will be discarded, and it will not appear in History.`)) return;
+    skipSessionPauseOnHistoryBackRef.current = true;
     setSession(null);
     if (session.mode === 'learn') setLearnResumeTrackId('');
     setFeedback(null);
     setImportantOnly(false);
-    setScreen(session.mode === 'revision' ? 'revision' : session.mode === 'syntax' ? 'syntax' : 'home');
+    const navigatedBack = goBackToScreen(
+      session.mode === 'revision' ? 'revision' : session.mode === 'syntax' ? 'syntax' : 'home',
+      session.mode === 'revision' ? 'revision' : session.mode === 'syntax' ? 'syntax' : null,
+    );
+    if (!navigatedBack) skipSessionPauseOnHistoryBackRef.current = false;
   };
 
   const discardSession = () => {
@@ -1173,7 +1267,8 @@ export default function MobileInterview() {
     setSession(null);
     setFeedback(null);
     setImportantOnly(false);
-    setScreen(session?.mode === 'revision' ? 'revision' : session?.mode === 'syntax' ? 'syntax' : 'practice');
+    const targetScreen = session?.mode === 'revision' ? 'revision' : session?.mode === 'syntax' ? 'syntax' : 'practice';
+    navigateToScreen(targetScreen, targetScreen === 'revision' ? 'revision' : targetScreen === 'syntax' ? 'syntax' : null, true);
   };
 
   const finishSessionEarly = () => {
@@ -1192,7 +1287,7 @@ export default function MobileInterview() {
       };
     }
     setSession(finishMobileInterviewSession(sessionToFinish));
-    setScreen('recap');
+    navigateToScreen('recap');
   };
 
   const returnToHome = () => {
@@ -1201,7 +1296,12 @@ export default function MobileInterview() {
     if (session?.status === 'finished') setSession(null);
     if (finishedLearnTrackId) setLearnResumeTrackId(finishedLearnTrackId);
     setLearnResumeStageId('');
-    setScreen(finishedMode === 'revision' ? 'revision' : finishedMode === 'syntax' ? 'syntax' : 'home');
+    const targetScreen = finishedMode === 'revision' ? 'revision' : finishedMode === 'syntax' ? 'syntax' : 'home';
+    navigateToScreen(
+      targetScreen,
+      finishedMode === 'learn' ? 'learn' : targetScreen === 'revision' ? 'revision' : targetScreen === 'syntax' ? 'syntax' : null,
+      true,
+    );
   };
 
   const removeSchedule = (scheduleId: string) => {
@@ -1419,15 +1519,15 @@ export default function MobileInterview() {
       interviewToResume={session && session.status !== 'finished' ? session : null}
       onResumeInterview={() => {
         if (session?.status === 'paused') setSession(resumeMobileInterviewSession(session));
-        setScreen('session');
+        enterSessionScreen();
       }}
       onAbortInterview={abortSession}
       onStartQuiz={(track, stage, prompts, options) => beginLearnQuiz(track, stage, prompts, options)}
       onBackToInterview={() => {
-        updateLearnMode(false);
+        setLearnMode(false);
         setLearnResumeTrackId('');
         setLearnResumeStageId('');
-        setScreen('home');
+        goBackToScreen('home', null);
       }}
       storageError={storageError}
     />;
@@ -1481,7 +1581,7 @@ export default function MobileInterview() {
             </div>
             <button type="button" className="primary-button" onClick={() => {
               if (session.status === 'paused') setSession(resumeMobileInterviewSession(session));
-              setScreen('session');
+              enterSessionScreen();
             }}>Continue revision</button>
           </section>
         )}
@@ -1609,7 +1709,7 @@ export default function MobileInterview() {
               <p>Question {session.activeIndex + 1} of {session.prompts.length}</p></div>
             <button type="button" className="primary-button" onClick={() => {
               if (session.status === 'paused') setSession(resumeMobileInterviewSession(session));
-              setScreen('session');
+              enterSessionScreen();
             }}>Continue Syntax Drill</button>
           </section>
         )}
@@ -1729,7 +1829,7 @@ export default function MobileInterview() {
                 } else if (session.status === 'paused') {
                   setSession(resumeMobileInterviewSession(session));
                 }
-                setScreen('session');
+                enterSessionScreen();
               }}>{session.mode === 'learn' ? 'Continue Learn quiz' : session.mode === 'revision' ? 'Continue Smart Revision' : session.mode === 'syntax' ? 'Continue Syntax Drill' : 'Continue last interview'}</button>
               <button type="button" className="mobile-interview-abort" onClick={abortSession}>{session.mode === 'revision' ? 'Abort revision' : session.mode === 'syntax' ? 'Abort Syntax Drill' : 'Abort interview'}</button>
             </div>
@@ -1751,13 +1851,13 @@ export default function MobileInterview() {
             <span className="mobile-interview-home-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" /></svg></span>
             <strong>Syntax Drill</strong>
           </button>
-          <button type="button" className="mobile-interview-home-action" onClick={() => setScreen('practice')}>
+          <button type="button" className="mobile-interview-home-action" onClick={() => navigateToScreen('practice')}>
             <span className="mobile-interview-home-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></span><strong>New interview</strong>
           </button>
-          <button type="button" className="mobile-interview-home-action" onClick={() => setScreen('sets')}>
+          <button type="button" className="mobile-interview-home-action" onClick={() => navigateToScreen('sets')}>
             <span className="mobile-interview-home-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1" /><rect x="14" y="4" width="6" height="6" rx="1" /><rect x="4" y="14" width="6" height="6" rx="1" /><rect x="14" y="14" width="6" height="6" rx="1" /></svg></span><strong>Categories</strong>
           </button>
-          <button type="button" className="mobile-interview-home-action" onClick={() => setScreen('history')}>
+          <button type="button" className="mobile-interview-home-action" onClick={() => navigateToScreen('history')}>
             <span className="mobile-interview-home-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.64-6.36L3 8" /><path d="M3 3v5h5m4-1v5l3 2" /></svg></span><strong>History <small>{history.length}</small></strong>
           </button>
         </div>
@@ -1774,7 +1874,7 @@ export default function MobileInterview() {
     return (
       <section className="mobile-interview mobile-interview-library">
         <header className="mobile-interview-top mobile-interview-page-heading">
-          <button className="mobile-interview-back" type="button" onClick={() => setScreen('home')} aria-label="Back to interviews">‹</button>
+          <button className="mobile-interview-back" type="button" onClick={() => goBackToScreen('home', null)} aria-label="Back to interviews">‹</button>
           <div><h2>Categories</h2></div>
         </header>
         <div className="mobile-interview-library-list">{questionSets.map((set) => (
@@ -1783,7 +1883,7 @@ export default function MobileInterview() {
               <button type="button" className="secondary-button" onClick={() => {
                 setSelectedSetIds([set.id]);
                 setSelectedSectionIds(set.sections.map((section) => section.id));
-                setScreen('practice');
+                navigateToScreen('practice');
               }}>Select</button></header>
             <ul>{set.sections.map((section) => <li key={section.id}><span>{section.title}</span><strong>{section.questionCount}</strong></li>)}</ul>
           </article>
@@ -1796,7 +1896,7 @@ export default function MobileInterview() {
     return (
       <section className="mobile-interview mobile-interview-history-page">
         <header className="mobile-interview-top mobile-interview-page-heading">
-          <button className="mobile-interview-back" type="button" onClick={() => setScreen('home')} aria-label="Back to interviews">‹</button>
+          <button className="mobile-interview-back" type="button" onClick={() => goBackToScreen('home', null)} aria-label="Back to interviews">‹</button>
           <div><h2>History</h2></div>
         </header>
         <div className="mobile-interview-stats">
@@ -1904,7 +2004,7 @@ export default function MobileInterview() {
       setSession(null);
       setFeedback(null);
       setImportantOnly(false);
-      setScreen('home');
+      navigateToScreen('home', 'learn', true);
     };
     return (
       <section className={`mobile-interview mobile-interview-recap${session.mode === 'learn' ? ' mobile-interview-learn-recap' : ''}`}>
@@ -2409,7 +2509,7 @@ export default function MobileInterview() {
   return (
     <section className="mobile-interview mobile-interview-setup">
       <header className="mobile-interview-top mobile-interview-page-heading">
-        <button className="mobile-interview-back" type="button" onClick={() => setScreen('home')} aria-label="Return to Mobile Interview home">‹</button>
+        <button className="mobile-interview-back" type="button" onClick={() => goBackToScreen('home', null)} aria-label="Return to Mobile Interview home">‹</button>
         <div><span className="mobile-interview-kicker">Interview</span><h2>New interview</h2></div>
       </header>
       <div className="mobile-interview-setup-card">

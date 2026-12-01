@@ -1847,7 +1847,7 @@ body[data-theme='light'] .solution-chip.active {
 .mobile-coding-run-button.is-stop { border-color: var(--danger); background: var(--danger); }
 .mobile-coding-spinner { width: 14px; height: 14px; border: 2px solid rgb(255 255 255 / 45%); border-top-color: #fff; border-radius: 50%; animation: mobile-coding-spin 700ms linear infinite; }
 @keyframes mobile-coding-spin { to { transform: rotate(360deg); } }
-.mobile-coding-output-drawer { position: fixed; right: 0; bottom: calc(var(--mobile-coding-keyboard-inset, 0px) + 56px + env(safe-area-inset-bottom)); left: 0; z-index: 55; display: grid; gap: 8px; max-height: min(45dvh, 360px); overflow: auto; padding: 12px; border: 1px solid #344258; border-radius: 14px 14px 0 0; background: #101827; color: #e8edf7; box-shadow: 0 -10px 34px rgb(0 0 0 / 35%); }
+.mobile-coding-output-drawer { position: fixed; right: 0; bottom: calc(var(--mobile-coding-keyboard-inset, 0px) + 56px + env(safe-area-inset-bottom)); left: 0; z-index: 55; display: grid; gap: 8px; max-height: min(45%, 360px); overflow: auto; padding: 12px; border: 1px solid #344258; border-radius: 14px 14px 0 0; background: #101827; color: #e8edf7; box-shadow: 0 -10px 34px rgb(0 0 0 / 35%); }
 .mobile-coding-verification-overlay { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / 68%); backdrop-filter: blur(5px); }
 .mobile-coding-verification-card { display: grid; width: min(100%, 440px); max-height: min(82dvh, 680px); gap: 10px; overflow-y: auto; padding: 22px 18px 18px; border: 1px solid var(--border); border-radius: 18px; background: var(--card); box-shadow: var(--shadow); text-align: center; }
 .mobile-coding-verification-card h2 { margin: 0; font-size: 1.15rem; }
@@ -2570,6 +2570,7 @@ body[data-theme='light'] .solution-chip.active {
   .mobile-interview-feedback-overlay,
   .mobile-coding-verification-overlay,
   .mobile-interview-time-picker-backdrop {
+    grid-template-rows: minmax(0, 1fr);
     padding: max(8px, env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px))
       max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
   }
@@ -2580,11 +2581,12 @@ body[data-theme='light'] .solution-chip.active {
   .mobile-coding-verification-card,
   .mobile-interview-time-picker-dialog {
     width: 100%;
-    height: min(90vh, 900px);
-    height: min(90dvh, 900px);
-    max-height: calc(100vh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 16px);
-    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 16px);
+    height: min(96%, 900px);
+    min-height: 0;
+    max-height: 100%;
   }
+
+  .mobile-interview-time-picker-dialog { overflow-y: auto; }
 
   .mobile-interview-history-dialog {
     gap: 18px;
@@ -2655,8 +2657,7 @@ body[data-theme='light'] .solution-chip.active {
   .mobile-coding-answer-header h2 { font-size: 1.1rem; }
   .mobile-coding-answer-content { padding: 16px; }
   .mobile-coding-output-drawer {
-    max-height: min(60vh, 520px);
-    max-height: min(60dvh, 520px);
+    max-height: min(60%, 520px);
     gap: 12px;
     padding: 16px;
   }

@@ -518,7 +518,7 @@ export default function App() {
     return account;
   };
 
-  const navigateToView = (nextView: View) => {
+  const navigateToView = (nextView: View, historyState: Record<string, unknown> = {}) => {
     if (view === 'mobile-interview' && nextView !== 'mobile-interview') {
       const session = loadMobileInterviewSession(localStorage);
       if (session?.status === 'running') {
@@ -540,17 +540,44 @@ export default function App() {
     if (url.searchParams.get('tab') !== tab) {
       url.searchParams.set('tab', tab);
     }
-    if (url.href !== currentUrl) window.history.pushState({}, '', url);
+    if (url.href !== currentUrl) {
+      const nextHistoryState = nextView === 'practice'
+        ? { selectedProblemId, ...historyState }
+        : historyState;
+      window.history.pushState(nextHistoryState, '', url);
+    }
   };
 
   useEffect(() => {
-    const handlePopState = () => {
+    const handlePopState = (event: PopStateEvent) => {
       setMobileNavOpen(false);
+      const historyState = event.state;
+      if (
+        historyState
+        && typeof historyState === 'object'
+        && typeof historyState.selectedProblemId === 'number'
+        && getProblemById(historyState.selectedProblemId)
+      ) {
+        setSelectedProblemId(historyState.selectedProblemId);
+      }
       setView(getViewFromUrl());
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
+
+  useEffect(() => {
+    if (view !== 'practice') return;
+    const historyState = window.history.state;
+    if (
+      !historyState
+      || typeof historyState !== 'object'
+      || typeof historyState.selectedProblemId !== 'number'
+      || !getProblemById(historyState.selectedProblemId)
+    ) {
+      window.history.replaceState({ selectedProblemId }, '', window.location.href);
+    }
+  }, [view]);
 
   useEffect(() => {
     if (view !== 'reference') return;
@@ -795,8 +822,14 @@ export default function App() {
   };
 
   const openQuestion = (id: number) => {
+    if (view === 'practice') {
+      if (selectedProblemId === id) return;
+      window.history.pushState({ selectedProblemId: id }, '', window.location.href);
+      setSelectedProblemId(id);
+      return;
+    }
     setSelectedProblemId(id);
-    navigateToView('practice');
+    navigateToView('practice', { selectedProblemId: id });
   };
 
   const getQuestionSurfOrder = () => {

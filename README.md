@@ -69,10 +69,10 @@ npm run dev -- --host 0.0.0.0 --port 4176
 
 ```text
 http://localhost:4176/
-http://192.168.29.69:4176/
+http://<computer-lan-ip>:4176/
 ```
 
-The app is configured for local network access so it can be opened on a phone connected to the same Wi‑Fi.
+The development server listens on the LAN at port `4176`. In the Android debug app, open **Settings & POC Options** and tap the read-only local URL to open it inside the app. The configured URL is `http://192.168.29.69:4176/`; change `LOCAL_SERVER_URL` in the Android app if the computer's LAN IP changes. Keep the phone and computer on the same Wi‑Fi network and allow Node.js/Vite through Windows Defender Firewall on private networks. Release builds continue to use the hosted trainer.
 
 To stop the development server, run `stop-app.cmd` from the project folder. It stops this project's server without closing unrelated processes.
 

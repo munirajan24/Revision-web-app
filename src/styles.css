@@ -2015,19 +2015,27 @@ body[data-theme='light'] .solution-chip.active {
     top: 0;
     z-index: 52;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: 40px minmax(0, 1fr);
     align-items: center;
     justify-content: initial;
-    gap: 8px;
+    gap: 10px;
     margin: 0 -16px 8px;
     padding: 10px 16px;
     border-bottom: 1px solid var(--border);
     background: var(--bg);
   }
   .app-shell .topbar h1 { overflow: hidden; font-size: 1rem; text-overflow: ellipsis; white-space: nowrap; }
-  .mobile-app-header-actions { display: flex; align-items: center; gap: 7px; }
-  .mobile-app-menu-toggle { display: grid; width: 40px; min-width: 40px; height: 40px; place-items: center; padding: 7px; }
-  .mobile-app-menu-toggle svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+  .mobile-app-menu-toggle {
+    display: grid;
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    place-items: center;
+    padding: 7px;
+    border-color: var(--border);
+    background: var(--card);
+  }
+  .mobile-app-menu-toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; }
   .mobile-interview-app .main-panel-mobile-interview > .topbar { margin-bottom: 0; }
   .app-shell .topbar-controls { grid-column: 1 / -1; width: 100%; }
   .app-shell .topbar-controls .mode-switch,
@@ -2656,13 +2664,20 @@ body[data-theme='light'] .solution-chip.active {
   .mobile-revision-overlay,
   .mobile-coding-answer-overlay {
     display: grid;
+    grid-template-rows: minmax(0, 1fr);
     place-items: center;
     padding: max(8px, env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px))
       max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
   }
 
+  /* Size these fixed dialogs from their overlay because Android WebView can misreport vh/dvh. */
   .mobile-revision-sheet,
-  .mobile-coding-answer-sheet { border-radius: 20px; }
+  .mobile-coding-answer-sheet {
+    height: 96%;
+    min-height: 0;
+    max-height: 900px;
+    border-radius: 20px;
+  }
 
   .confirmation-overlay {
     grid-template-rows: minmax(0, 1fr);

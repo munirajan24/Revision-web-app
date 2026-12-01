@@ -1288,6 +1288,17 @@ export default function App() {
 
       <main className={view === 'mobile-interview' ? 'main-panel main-panel-mobile-interview' : 'main-panel'}>
         <header className={view === 'reference' ? 'topbar topbar-reference' : 'topbar'}>
+          <button
+            type="button"
+            className="secondary-button mobile-app-menu-toggle"
+            aria-expanded={mobileNavOpen}
+            aria-label={mobileNavOpen ? 'Hide navigation' : 'Show navigation'}
+            onClick={() => setMobileNavOpen((open) => !open)}
+          >
+            {mobileNavOpen
+              ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+              : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>}
+          </button>
           <div>
             <h1>
               {view === 'dashboard' && 'Dashboard'}
@@ -1304,19 +1315,6 @@ export default function App() {
               {view === 'mobile-interview' && 'Mobile Interview'}
               {view === 'settings' && 'Settings'}
             </h1>
-          </div>
-          <div className="mobile-app-header-actions">
-            <button
-              type="button"
-              className="secondary-button mobile-app-menu-toggle"
-              aria-expanded={mobileNavOpen}
-              aria-label={mobileNavOpen ? 'Hide navigation' : 'Show navigation'}
-              onClick={() => setMobileNavOpen((open) => !open)}
-            >
-              {mobileNavOpen
-                ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
-                : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>}
-            </button>
           </div>
           {(view === 'practice' || view === 'reference') && (
             <div className="topbar-controls">
@@ -2168,6 +2166,8 @@ export default function App() {
         {view === 'mobile-interview' && (
           <Suspense fallback={<div className="feature-loading" role="status">Loading mobile interview…</div>}>
             <MobileInterview />
+          </Suspense>
+        )}
         {showAndroidRestorePrompt && (
           <div className="confirmation-overlay" onKeyDown={(event) => {
             if (event.key === 'Escape') setShowAndroidRestorePrompt(false);
@@ -2191,8 +2191,6 @@ export default function App() {
               </div>
             </section>
           </div>
-        )}
-          </Suspense>
         )}
         {pendingProgressImport && (
           <div className="confirmation-overlay" onKeyDown={(event) => {

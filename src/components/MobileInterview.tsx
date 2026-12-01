@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import QuestionAnswer from './QuestionAnswer';
 import CodingInterviewExperience, { CodingInterviewErrorBoundary } from './CodingInterviewExperience';
 import LearnQA from './LearnQA';
@@ -1510,7 +1511,7 @@ export default function MobileInterview() {
         </section>
         {revisionNotice && <p className="mobile-interview-empty" role="status">{revisionNotice}</p>}
         {storageError && <p className="mobile-interview-storage-error" role="alert">{storageError}</p>}
-        {revisionSetupOpen && (
+        {revisionSetupOpen && createPortal(
           <div className="mobile-interview-history-overlay mobile-revision-overlay" onMouseDown={(event) => {
             if (event.target === event.currentTarget) setRevisionSetupOpen(false);
           }}>
@@ -1587,7 +1588,8 @@ export default function MobileInterview() {
                 <button type="button" className="primary-button mobile-interview-primary" onClick={() => beginRevisionSession()} disabled={revisionSetupInputs.length === 0}>Start revision</button>
               </div>
             </section>
-          </div>
+          </div>,
+          document.body,
         )}
       </section>
     );

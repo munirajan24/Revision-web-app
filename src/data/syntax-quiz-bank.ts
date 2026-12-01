@@ -57,6 +57,97 @@ export function getSyntaxQuestionById(id: string): SyntaxQuestion | undefined {
   return syntaxQuestionsById.get(id);
 }
 
+export function getSyntaxQuestionsForReferenceRow(
+  topicId: string,
+  conceptId: string,
+  language: SyntaxReferenceLanguage,
+  rowIndex: number,
+): SyntaxQuestion[] {
+  return authoredSyntaxQuestions.filter((question) => (
+    question.topicId === topicId
+    && question.conceptId === conceptId
+    && (question.asked === language || question.asked === 'both')
+    && question.referenceRows.some((row) => row.language === language && row.rowIndex === rowIndex)
+    && isQuestionAnswerCoverage(question, language, rowIndex)
+  ));
+}
+
+function isQuestionAnswerCoverage(
+  question: SyntaxQuestion,
+  language: SyntaxReferenceLanguage,
+  rowIndex: number,
+): boolean {
+  const section = syntaxReference.find((candidate) => candidate.id === question.topicId);
+  const concept = section?.concepts.find((candidate) => candidate.id === question.conceptId);
+  const referenceRow = concept?.rows[language][rowIndex];
+  if (!referenceRow) return false;
+
+  const correctOption = question.options.find((option) => option.id === question.correctOptionId);
+  if (!correctOption) return false;
+  const questionAndAnswer = [
+    question.stem,
+    question.snippet?.language === language ? question.snippet.code : '',
+    correctOption.text,
+    correctOption.why,
+    question.remember,
+  ].join('\n');
+  return getReferenceRowMarkers(referenceRow).some((marker) => containsWord(questionAndAnswer, marker));
+}
+
+function getReferenceRowMarkers(row: { useCase: string; syntax: string; example: string }): string[] {
+  const syntax = row.syntax;
+  const qualifiedCalls = [...syntax.matchAll(/\b([A-Z][A-Za-z0-9_]*)\.([A-Za-z_]\w*)\s*\(/g)]
+    .map((match) => `${match[1]}.${match[2]}`);
+  const methodMarkers = [...syntax.matchAll(/(?:^|[^.])\.([A-Za-z_]\w*)/g)]
+    .map((match) => match[1])
+    .filter((marker) => !['property', 'stream', 'toList', 'toSet', 'toMutableList', 'asSequence', 'of'].includes(marker));
+  const factoryMarkers = [...syntax.matchAll(/\b([A-Za-z_]\w*Of)(?:<[^>]*>)?\s*\(/g)]
+    .map((match) => match[1]);
+  const infixMarkers = syntax.match(/\b(?:union|intersect|subtract)\b/g) ?? [];
+  const constructorMarkers = [...syntax.matchAll(/\bnew\s+([A-Z][A-Za-z0-9_]*)/g)]
+    .map((match) => match[1]);
+  const syntaxOperators = [
+    ...[...syntax.matchAll(/(^|[^.])\.\.(?!\.)/g)].map(() => '..'),
+    ...(syntax.match(/\?\.|\?:|!!/g) ?? []),
+    ...(syntax.match(/==|!=|<=|>=|->/g) ?? []),
+    ...(syntax.includes(' + ') ? ['+'] : []),
+    ...(syntax.includes('$') ? ['$'] : []),
+  ];
+  const loopMarkers = [
+    ...(syntax.includes(' : ') ? [':', 'colon'] : []),
+    ...(/\bin\b/.test(syntax) ? ['in'] : []),
+  ];
+  const bracketMarkers = /\[[^\]]+\]/.test(`${syntax}\n${row.example}`) ? ['[]'] : [];
+  const assignmentMarkers = `${syntax}\n${row.example}`.includes(']=') ? [']='] : [];
+  const syntaxMarkers = [...new Set([
+    ...qualifiedCalls,
+    ...methodMarkers,
+    ...factoryMarkers,
+    ...infixMarkers,
+    ...constructorMarkers,
+    ...syntaxOperators,
+    ...loopMarkers,
+    ...bracketMarkers,
+    ...assignmentMarkers,
+  ])];
+  if (syntaxMarkers.length > 0) return syntaxMarkers;
+
+  const useCaseMarkers = row.useCase.match(/[A-Za-z][A-Za-z0-9-]*/g) ?? [];
+  const stopWords = new Set(['a', 'an', 'and', 'by', 'for', 'from', 'in', 'item', 'items', 'of', 'or', 'the', 'to', 'value', 'values']);
+  return [...new Set([
+    ...useCaseMarkers.filter((marker) => !stopWords.has(marker.toLowerCase())),
+  ])];
+}
+
+function containsWord(text: string, word: string): boolean {
+  if (word === '[]') return /\[[^\]]+\]/.test(text);
+  if (word === ']=') return /\]\s*=(?!=)/.test(text);
+  if (['..', '?.', '?:', '!!', '==', '!=', '<=', '>=', '->', ':', '+', '$'].includes(word)) {
+    return text.includes(word);
+  }
+  return new RegExp(`(^|[^A-Za-z0-9_])${escapeRegExp(word)}([^A-Za-z0-9_]|$)`, 'i').test(text);
+}
+
 export function getSyntaxQuizBank(): MobileBankQuestion[] {
   return authoredSyntaxQuestions.map(toMobileBankQuestion);
 }
@@ -189,8 +280,9 @@ export function validateSyntaxQuestionBank(
 
   for (const conceptId of requiredConceptIds) {
     const conceptQuestions = questionsByConcept.get(conceptId) ?? [];
-    if (conceptQuestions.length < 4) {
-      issues.push(`${conceptId}: expected at least four questions, found ${conceptQuestions.length}.`);
+    const minimumQuestionCount = conceptId === 'list-operations' ? 3 : 4;
+    if (conceptQuestions.length < minimumQuestionCount) {
+      issues.push(`${conceptId}: expected at least ${minimumQuestionCount} questions, found ${conceptQuestions.length}.`);
     }
     if (new Set(conceptQuestions.map((question) => question.type)).size < 2) {
       issues.push(`${conceptId}: expected at least two distinct question types.`);

@@ -1,6 +1,9 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { getProblemById, getProblemExamples, getProblemHintsForLanguage, getProblemSolution, getProblemSolutions, getSolutionComplexity, getSolutionFlow, keywordCatalog, levelMeta, loadProblemSolutions, problems, type SolutionLanguage, type SolutionVariant } from './data/roadmap';
+import { getSyntaxQuizBank, getSyntaxQuestionsForReferenceRow } from './data/syntax-quiz-bank';
 import { getSyntaxReturnType, syntaxReference } from './data/syntax-reference';
+import type { MobileBankQuestion } from './data/mobile-interview-bank';
 import { calculateMastery, getNextReviewDate } from './engine/mastery';
 import { getProblemImportanceLabel, normalizeProblemImportanceEntry, problemImportanceOptions, type ProblemImportance } from './engine/problem-importance';
 import { indentCodeSelection } from './engine/code-editor';
@@ -23,6 +26,8 @@ const AndroidQuickReview = lazy(() => import('./components/AndroidQuickReview'))
 const MobileInterview = lazy(() => import('./components/MobileInterview'));
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() ?? '';
 const GOOGLE_ACCOUNT_EMAIL_KEY = 'kotlin-interview-trainer-google-account-email';
+const syntaxDrillAuditBank = getSyntaxQuizBank();
+const syntaxDrillAuditQuestionsById = new Map(syntaxDrillAuditBank.map((question) => [question.id, question]));
 
 declare global {
   interface AndroidNativeBridge {
@@ -389,6 +394,7 @@ export default function App() {
   const [view, setView] = useState<View>(getViewFromUrl);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [activeReferenceSection, setActiveReferenceSection] = useState(syntaxReference[0]?.id ?? '');
+  const [selectedSyntaxDrillQuestionId, setSelectedSyntaxDrillQuestionId] = useState<string | null>(null);
   const [theme, setTheme] = useState(initial.theme);
   const [language, setLanguage] = useState<AppLanguage>(initial.language);
   const [progress, setProgress] = useState<Record<number, ProgressEntry>>(initial.progress);
@@ -1900,17 +1906,34 @@ export default function App() {
                                 <th scope="col">Syntax</th>
                                 <th scope="col">Return type</th>
                                 <th scope="col">Example</th>
+                                <th scope="col">Drill mapping</th>
                               </tr>
                             </thead>
                             <tbody>
-                              {concept.rows[language].map((row, rowIndex) => (
-                                <tr id={`syntax-row-${section.id}-${concept.id}-${language}-${rowIndex}`} key={`${row.useCase}-${row.syntax}`}>
-                                  <th scope="row">{row.useCase}</th>
-                                  <td><code>{row.syntax}</code></td>
-                                  <td><code>{getSyntaxReturnType(concept.id, rowIndex, language)}</code></td>
-                                  <td><code>{row.example}</code></td>
-                                </tr>
-                              ))}
+                              {concept.rows[language].map((row, rowIndex) => {
+                                const mappedQuestions = getSyntaxQuestionsForReferenceRow(section.id, concept.id, language, rowIndex);
+                                return (
+                                  <tr id={`syntax-row-${section.id}-${concept.id}-${language}-${rowIndex}`} key={`${row.useCase}-${row.syntax}`}>
+                                    <th scope="row">{row.useCase}</th>
+                                    <td><code>{row.syntax}</code></td>
+                                    <td><code>{getSyntaxReturnType(concept.id, rowIndex, language)}</code></td>
+                                    <td><code>{row.example}</code></td>
+                                    <td>
+                                      <div className="syntax-drill-row-mapping">
+                                        <details>
+                                          <summary>{mappedQuestions.length} {mappedQuestions.length === 1 ? 'question' : 'questions'}</summary>
+                                          {mappedQuestions.map((question) => (
+                                            <span key={question.id}>
+                                              <code>{question.id}</code>
+                                              <button type="button" className="text-action" onClick={() => setSelectedSyntaxDrillQuestionId(question.id)}>View</button>
+                                            </span>
+                                          ))}
+                                        </details>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
                             </tbody>
                           </table>
                         </div>
@@ -1949,6 +1972,46 @@ export default function App() {
             </nav>
           </div>
         )}
+        {view === 'reference' && selectedSyntaxDrillQuestionId && createPortal((() => {
+          const question: MobileBankQuestion | undefined = syntaxDrillAuditQuestionsById.get(selectedSyntaxDrillQuestionId);
+          if (!question) return null;
+          const correctAnswer = question.options?.find((option) => option.id === question.correctOptionId);
+          return (
+            <div className="confirmation-overlay syntax-drill-question-overlay" onClick={(event) => {
+              if (event.target === event.currentTarget) setSelectedSyntaxDrillQuestionId(null);
+            }} onKeyDown={(event) => {
+              if (event.key === 'Escape') setSelectedSyntaxDrillQuestionId(null);
+            }}>
+              <section className="confirmation-dialog progress-import-dialog syntax-drill-question-dialog" role="dialog" aria-modal="true" aria-labelledby="syntax-drill-question-title">
+                <div className="syntax-drill-question-dialog-header">
+                  <p className="eyebrow">Syntax Drill question · <code>{question.id}</code></p>
+                  <button type="button" className="icon-button" aria-label="Close question details" title="Close" onClick={() => setSelectedSyntaxDrillQuestionId(null)}>
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                      <path d="M6 6l12 12M18 6L6 18" />
+                    </svg>
+                  </button>
+                </div>
+                <h2 id="syntax-drill-question-title">Question</h2>
+                <p className="confirmation-copy">{question.text}</p>
+                {question.starterCode && <pre className="syntax-drill-question-code">{question.starterCode}</pre>}
+                {question.options && (
+                  <div className="syntax-drill-question-options">
+                    <strong>Answer choices</strong>
+                    {question.options.map((option) => (
+                      <p key={option.id} className={option.id === question.correctOptionId ? 'is-correct' : undefined}>
+                        {option.id.toUpperCase()}. {option.text}{option.id === question.correctOptionId ? ' · Correct answer' : ''}
+                      </p>
+                    ))}
+                  </div>
+                )}
+                <h3>Drill answer</h3>
+                {correctAnswer && <p className="confirmation-copy"><strong>Correct answer:</strong> {correctAnswer.text}</p>}
+                {question.explanation && <p className="confirmation-copy">{question.explanation}</p>}
+                <pre className="syntax-drill-question-code">{question.answer}</pre>
+              </section>
+            </div>
+          );
+        })(), document.body)}
 
         {view === 'analytics' && (
           <div className="content-grid analytics-grid">

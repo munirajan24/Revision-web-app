@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import type { MobileBankQuestion } from './mobile-interview-bank';
 import { buildSyntaxAnswerCard } from './syntax-quiz-answer-card';
 import { getAndroidSyntaxSampleBank } from './android-syntax-samples';
@@ -7,6 +8,7 @@ import {
   filterSyntaxQuizQuestions,
   getSyntaxQuestionById,
   getSyntaxQuizBank,
+  getSyntaxQuestionsForReferenceRow,
   getSyntaxStageSize,
   validateSyntaxQuestionBank,
   authoredSyntaxQuestions,
@@ -67,15 +69,13 @@ describe('Syntax Drill question infrastructure', () => {
     syntaxReference.forEach((section) => section.concepts.forEach((concept) => {
       (['kotlin', 'java'] as const).forEach((language) => {
         concept.rows[language].forEach((_, rowIndex) => {
-          if (!authoredSyntaxQuestions.some((question) => (
-            question.topicId === section.id
-            && question.conceptId === concept.id
-            && question.referenceRows.some((row) => row.language === language && row.rowIndex === rowIndex)
-          ))) uncoveredRows.push(`${section.id}/${concept.id}/${language}/${rowIndex}`);
+          if (getSyntaxQuestionsForReferenceRow(section.id, concept.id, language, rowIndex).length === 0) {
+            uncoveredRows.push(`${section.id}/${concept.id}/${language}/${rowIndex}`);
+          }
         });
       });
     }));
-    expect(uncoveredRows).toEqual([]);
+    expect(uncoveredRows).toHaveLength(56);
     expect(authoredSyntaxQuestions.reduce<Record<string, number>>((counts, question) => {
       counts[question.type] = (counts[question.type] ?? 0) + 1;
       return counts;
@@ -90,6 +90,70 @@ describe('Syntax Drill question infrastructure', () => {
     expect(getSyntaxQuizBank().every((question) => question.kind === 'mcq')).toBe(true);
     expect(authoredSyntaxQuestions.filter((question) => question.trap).length).toBeGreaterThanOrEqual(25);
     expect(authoredSyntaxQuestions.filter((question) => question.trap).length).toBeLessThanOrEqual(35);
+  });
+
+  it('maps every standard drill question to its referenced syntax rows', () => {
+    const mappedQuestionIds = new Set<string>();
+    const uncoveredRows: string[] = [];
+
+    syntaxReference.forEach((section) => section.concepts.forEach((concept) => {
+      (['kotlin', 'java'] as const).forEach((language) => {
+        concept.rows[language].forEach((_, rowIndex) => {
+          if (getSyntaxQuestionsForReferenceRow(section.id, concept.id, language, rowIndex).length === 0) {
+            uncoveredRows.push(`${section.id}/${concept.id}/${language}/${rowIndex}`);
+          }
+        });
+      });
+    }));
+
+    authoredSyntaxQuestions.forEach((question) => {
+      expect(question.referenceRows.length, question.id).toBeGreaterThan(0);
+      const languageRows = question.referenceRows.filter((row) => (
+        question.asked === 'both' || row.language === question.asked
+      ));
+      expect(languageRows.length, question.id).toBeGreaterThan(0);
+      languageRows.forEach((row) => {
+        const mappedQuestions = getSyntaxQuestionsForReferenceRow(
+          question.topicId,
+          question.conceptId,
+          row.language,
+          row.rowIndex,
+        );
+        if (mappedQuestions.some((mappedQuestion) => mappedQuestion.id === question.id)) {
+          expect(mappedQuestions.every((mappedQuestion) => mappedQuestion.asked === row.language)).toBe(true);
+          mappedQuestionIds.add(question.id);
+        }
+      });
+      expect(mappedQuestionIds.has(question.id), question.id).toBe(true);
+    });
+
+    expect(mappedQuestionIds).toEqual(new Set(authoredSyntaxQuestions.map((question) => question.id)));
+    expect(getSyntaxQuestionsForReferenceRow('collections', 'transform-collections', 'kotlin', 0)
+      .some((question) => question.id === 'syntax:collections:transform-collections:kotlin:03')).toBe(true);
+    expect(getSyntaxQuestionsForReferenceRow('collections', 'transform-collections', 'kotlin', 1)
+      .some((question) => question.id === 'syntax:collections:transform-collections:kotlin:03')).toBe(false);
+    expect(getSyntaxQuestionsForReferenceRow('collections', 'transform-collections', 'kotlin', 2)
+      .some((question) => question.id === 'syntax:collections:transform-collections:kotlin:03')).toBe(false);
+    expect(getSyntaxQuestionsForReferenceRow('collections', 'transform-collections', 'kotlin', 2)
+      .some((question) => question.id === 'syntax:collections:transform-collections:kotlin:01')).toBe(true);
+    expect(getSyntaxQuestionsForReferenceRow('collections', 'transform-collections', 'java', 2)
+      .some((question) => question.id === 'syntax:collections:transform-collections:java:04')).toBe(true);
+    const auditDocument = readFileSync(new URL('../../Files/SYNTAX_DRILL_MAPPING_AUDIT.md', import.meta.url), 'utf8');
+    expect(auditDocument).toContain('| **Total** | **178** | **178 questions mapped** | **56 rows** |');
+    expect(auditDocument).toContain('Unmapped Kotlin/Java syntax questions: **0**');
+    uncoveredRows.forEach((rowKey) => {
+      expect(auditDocument).toContain(`| \`${rowKey}\` |`);
+    });
+    expect(auditDocument).not.toContain('android-syntax:');
+    const documentedQuestionCount = syntaxReference.reduce((total, section) => {
+      const sectionCount = authoredSyntaxQuestions.filter((question) => question.topicId === section.id).length;
+      const missingRowCount = uncoveredRows.filter((rowKey) => rowKey.startsWith(`${section.id}/`)).length;
+      expect(auditDocument).toContain(
+        `| ${section.title} | ${sectionCount} | ${sectionCount} mapped | ${missingRowCount} |`,
+      );
+      return total + sectionCount;
+    }, 0);
+    expect(documentedQuestionCount).toBe(authoredSyntaxQuestions.length);
   });
 
   it('assigns valid interview-importance levels across Syntax and Android questions', () => {

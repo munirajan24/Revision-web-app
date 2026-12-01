@@ -2235,6 +2235,7 @@ export default function MobileInterview() {
           </CodingInterviewErrorBoundary>
         ) : (
           <article className="mobile-interview-prompt">
+            {session.mode === 'syntax' && <p className="mobile-syntax-question-id">Question ID · <code>{currentPrompt.id}</code></p>}
             {currentPrompt.priority === 'high' && <div className="mobile-interview-prompt-meta"><strong>High priority</strong></div>}
             <h3
               onPointerDown={(event) => startQuestionLongPress(event, currentPromptText)}

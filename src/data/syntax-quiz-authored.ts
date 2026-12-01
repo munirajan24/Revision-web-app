@@ -840,9 +840,10 @@ export const coreSyntaxQuestions: SyntaxQuestion[] = [
     referenceRows: rowPair(3),
   }),
 
-  mcq('collections', 'list-operations', 'kotlin', 1, {
+  mcq('collections', 'transform-collections', 'kotlin', 1, {
     type: 'predict',
     difficulty: 'easy',
+    importance: 2,
     stem: 'What does values contain after creating sorted?',
     snippet: { language: 'kotlin', code: 'val values = mutableListOf(3, 1, 2)\nval sorted = values.sorted()\nprintln(values)' },
     options: [
@@ -853,7 +854,7 @@ export const coreSyntaxQuestions: SyntaxQuestion[] = [
     ],
     correctOptionId: 'a',
     remember: 'Kotlin sorted() returns a new list; Java List.sort mutates its receiver.',
-    referenceRows: rowPair(0, 2),
+    referenceRows: rowPair(2),
   }),
   mcq('collections', 'list-operations', 'java', 2, {
     type: 'chooseTool',

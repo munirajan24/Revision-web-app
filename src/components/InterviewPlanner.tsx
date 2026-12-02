@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useAppDialog } from './AppDialogProvider';
 import {
   createInterview,
   getChecklistProgress,
@@ -29,6 +30,7 @@ const attendanceLabels: Record<InterviewAttendance, string> = {
 };
 
 export default function InterviewPlanner({ store, onChange, jobApplicationStore, onJobApplicationChange }: InterviewPlannerProps) {
+  const { confirm: confirmDialog } = useAppDialog();
   const [screen, setScreen] = useState<'calendar' | 'checklist' | 'job-applications' | 'catalog'>('calendar');
   const [selectedDate, setSelectedDate] = useState(getLocalDate());
   const [visibleMonth, setVisibleMonth] = useState(() => getMonthStart(new Date()));
@@ -87,8 +89,12 @@ export default function InterviewPlanner({ store, onChange, jobApplicationStore,
       : [...current, checklistId]);
   };
 
-  const removeInterview = (interviewId: string) => {
-    if (!window.confirm('Delete this session and its checklist progress?')) return;
+  const removeInterview = async (interviewId: string) => {
+    if (!await confirmDialog('This deletes the session and its checklist progress.', {
+      title: 'Delete this session?',
+      confirmLabel: 'Delete session',
+      destructive: true,
+    })) return;
     onChange({ ...store, interviews: store.interviews.filter((interview) => interview.id !== interviewId) });
     if (selectedInterviewId === interviewId) setSelectedInterviewId(null);
   };

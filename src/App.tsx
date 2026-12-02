@@ -18,6 +18,7 @@ import { loadInterviewStore, saveInterviewStore, type InterviewStore } from './e
 import { getJobApplicationProgress, getLocalDateKey, loadJobApplicationStore, saveJobApplicationStore, type JobApplicationStore } from './engine/job-applications';
 import { formatAppDate, formatAppDateTime } from './utils/date-format';
 import { checkGoogleDriveBackup, loadGoogleIdentityServices, restoreGoogleDriveBackup, saveGoogleDriveBackup, signInToGoogleDrive, type GoogleDriveAccount, type GoogleDriveBackupDetails } from './engine/google-drive-backup';
+import { useAppDialog } from './components/AppDialogProvider';
 
 const CompleteRevision = lazy(() => import('./components/CompleteRevision'));
 const SampleInterview = lazy(() => import('./components/SampleInterview'));
@@ -388,6 +389,7 @@ function loadState(): {
 }
 
 export default function App() {
+  const { confirm: confirmDialog, alert: showAlert } = useAppDialog();
   const initial = useMemo(() => loadState(), []);
   const initialInterviewStore = useMemo(() => loadInterviewStore(localStorage, seedSkillChecklists), []);
   const initialJobApplicationStore = useMemo(() => loadJobApplicationStore(localStorage), []);
@@ -524,15 +526,21 @@ export default function App() {
     return account;
   };
 
-  const navigateToView = (nextView: View, historyState: Record<string, unknown> = {}) => {
+  const navigateToView = async (nextView: View, historyState: Record<string, unknown> = {}) => {
     if (view === 'mobile-interview' && nextView !== 'mobile-interview') {
       const session = loadMobileInterviewSession(localStorage);
       if (session?.status === 'running') {
-        if (!window.confirm('Leave Mobile Interview? The current question timer will be paused.')) return;
+        if (!await confirmDialog('The current question timer will be paused.', {
+          title: 'Leave Mobile Interview?',
+          confirmLabel: 'Pause and leave',
+          cancelLabel: 'Stay here',
+        })) return;
         try {
           saveMobileInterviewSession(localStorage, pauseMobileInterviewSession(session));
         } catch {
-          window.alert('The interview could not be saved. Stay on this page and try again.');
+          await showAlert('The interview could not be saved. Stay on this page and try again.', {
+            title: 'Could not save interview',
+          });
           return;
         }
       }
@@ -2232,8 +2240,12 @@ export default function App() {
                     </>
                   )}
                 </div>
-                <button className="danger-button" type="button" onClick={() => {
-                  if (window.confirm('Reset all progress?')) {
+                <button className="danger-button" type="button" onClick={async () => {
+                  if (await confirmDialog('This will clear all saved progress for this application.', {
+                    title: 'Reset all progress?',
+                    confirmLabel: 'Reset progress',
+                    destructive: true,
+                  })) {
                     setProgress(buildDefaultProgressMap());
                   }
                 }}>Reset All Progress</button>

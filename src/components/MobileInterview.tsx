@@ -1,12 +1,25 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import QuestionAnswer from './QuestionAnswer';
 import CodingInterviewExperience, { CodingInterviewErrorBoundary } from './CodingInterviewExperience';
+import { useAppDialog } from './AppDialogProvider';
 import LearnQA from './LearnQA';
-import { interviewQuestions } from '../data/interview-question-bank';
 import { getMobileCodingQuestionBank, getMobileQuestionBank, getMobileQuestionSets, type MobileBankQuestion } from '../data/mobile-interview-bank';
 import { getAndroidSyntaxSampleBank } from '../data/android-syntax-samples';
+import {
+  buildKotlinTopicDrillPrompts,
+  KOTLIN_TOPIC_DRILL_TITLE,
+  KOTLIN_TOPIC_DRILL_TOPICS,
+  migrateKotlinTopicDrillSession,
+  kotlinTopicDrillMappings,
+} from '../data/kotlin-topic-drill';
+import {
+  ANDROID_TOPIC_DRILL_TITLE,
+  ANDROID_TOPIC_DRILL_TOPICS,
+  androidTopicDrillMappings,
+  buildAndroidTopicDrillPrompts,
+  migrateAndroidTopicDrillSession,
+} from '../data/android-topic-drill';
 import { buildSyntaxAnswerCard } from '../data/syntax-quiz-answer-card';
 import {
   buildSyntaxQuizRound,
@@ -25,8 +38,18 @@ import {
   type SyntaxSelectorFilters,
   type SyntaxSelectorQuestion,
 } from '../engine/syntax-drill-selector';
+import {
+  loadDrillSetupDefaults,
+  saveDrillSetupDefaults,
+  type DrillQuestionCount,
+  type DrillSetupDefaults,
+  type DrillSetupMode,
+  type DrillSetupPreference,
+  type DrillTimerSeconds,
+} from '../engine/drill-setup-defaults';
 import { formatAppDate, formatAppDateKey, formatAppDateTime, formatAppFileDateTime } from '../utils/date-format';
 import {
+  abortMobileInterviewSession,
   createMobileInterviewSession,
   clearMobileInterviewQuestionStats,
   expireMobileInterviewPrompt,
@@ -55,6 +78,7 @@ import {
   type MobileInterviewSession,
   type MobileInterviewPickReason,
   type MobileInterviewTrack,
+  shouldAutoAdvanceAfterFeedback,
 } from '../engine/mobile-interview';
 import {
   applyRevisionAssessment,
@@ -82,16 +106,41 @@ import {
   type LearnTrackProgress,
 } from '../engine/learn-track';
 
-type MobileInterviewScreen = 'home' | 'practice' | 'sets' | 'history' | 'revision' | 'syntax' | 'session' | 'recap';
+type MobileInterviewScreen = 'home' | 'practice' | 'sets' | 'history' | 'revision' | 'syntax' | 'kotlin-topic-drill' | 'android-topic-drill' | 'session' | 'recap';
 type SyntaxLanguageSelection = 'kotlin' | 'java' | 'both';
-type SyntaxRoundSize = '10' | '20' | 'all';
+type SyntaxRoundSize = DrillQuestionCount;
 
 interface SyntaxSelectableBankQuestion extends SyntaxSelectorQuestion {
   bankQuestion: MobileBankQuestion;
 }
 
+interface KotlinTopicDrillSelectableQuestion extends SyntaxSelectorQuestion {
+  prompt: MobileInterviewPrompt;
+}
+
+type SessionActionDialog = 'pause' | 'abort' | null;
+
 const QUESTION_TIME_OPTIONS = [30, ...Array.from({ length: 30 }, (_, index) => (index + 1) * 60)];
 const QUESTION_TIME_OPTION_ROW_HEIGHT = 48;
+const kotlinTopicDrillMappingsByDrillId = new Map(
+  kotlinTopicDrillMappings.map((mapping) => [mapping.drillQuestionId, mapping]),
+);
+const androidTopicDrillMappingsByDrillId = new Map(
+  androidTopicDrillMappings.map((mapping) => [mapping.drillQuestionId, mapping]),
+);
+
+function isTopicDrillMode(mode?: MobileInterviewSession['mode']): boolean {
+  return mode === 'topic-drill' || mode === 'android-topic-drill';
+}
+
+function getTopicDrillTitle(mode?: MobileInterviewSession['mode']): string {
+  return mode === 'android-topic-drill' ? ANDROID_TOPIC_DRILL_TITLE : KOTLIN_TOPIC_DRILL_TITLE;
+}
+
+function getDrillModeLabel(mode: DrillSetupMode): string {
+  if (mode === 'syntax') return 'Syntax Drill';
+  return mode === 'android-topic-drill' ? ANDROID_TOPIC_DRILL_TITLE : KOTLIN_TOPIC_DRILL_TITLE;
+}
 
 function getMobileInterviewScreenFromHistoryState(state: unknown): MobileInterviewScreen | null {
   if (!state || typeof state !== 'object') return null;
@@ -103,6 +152,8 @@ function getMobileInterviewScreenFromHistoryState(state: unknown): MobileIntervi
     case 'history':
     case 'revision':
     case 'syntax':
+    case 'kotlin-topic-drill':
+    case 'android-topic-drill':
     case 'session':
     case 'recap':
       return screen;
@@ -118,13 +169,58 @@ function withMobileInterviewScreen(state: unknown, screen: MobileInterviewScreen
   return { ...stateObject, mobileInterviewScreen: screen };
 }
 
+function getMobileInterviewFlowName(mode?: MobileInterviewSession['mode']): string {
+  if (mode === 'revision') return 'revision';
+  if (mode === 'syntax') return 'Syntax Drill';
+  if (isTopicDrillMode(mode)) return getTopicDrillTitle(mode);
+  return 'interview';
+}
+
+function getMobileInterviewSetupScreen(mode?: MobileInterviewSession['mode'], fallback: MobileInterviewScreen = 'home'): MobileInterviewScreen {
+  if (mode === 'revision') return 'revision';
+  if (mode === 'syntax') return 'syntax';
+  if (mode === 'topic-drill') return 'kotlin-topic-drill';
+  if (mode === 'android-topic-drill') return 'android-topic-drill';
+  return fallback;
+}
+
+function getMobileInterviewModeQuery(mode?: MobileInterviewSession['mode']): string | null {
+  if (mode === 'revision') return 'revision';
+  if (mode === 'syntax') return 'syntax';
+  if (mode === 'topic-drill') return 'topic-drill';
+  if (mode === 'android-topic-drill') return 'android-topic-drill';
+  return null;
+}
+
+function getMobileInterviewHistoryTitle(session: Pick<MobileInterviewSession, 'mode' | 'title' | 'stageId' | 'track'>): string {
+  if (session.mode === 'learn') return `Learn · ${getLearnStageLabel(session.stageId)}`;
+  if (session.mode === 'revision') return `Revision · ${session.title ?? 'Smart Revision'}`;
+  if (session.mode === 'syntax') return session.title ?? 'Syntax Drill';
+  if (isTopicDrillMode(session.mode)) return session.title ?? getTopicDrillTitle(session.mode);
+  return session.title ?? `${trackLabel(session.track)} interview`;
+}
+
 export default function MobileInterview() {
-  const [session, setSession] = useState<MobileInterviewSession | null>(() => loadMobileInterviewSession(localStorage));
+  const { confirm: confirmDialog, alert: showAlert } = useAppDialog();
+  const [session, setSession] = useState<MobileInterviewSession | null>(() => {
+    const savedSession = loadMobileInterviewSession(localStorage);
+    return savedSession
+      ? migrateAndroidTopicDrillSession(migrateKotlinTopicDrillSession(savedSession))
+      : null;
+  });
   const [screen, setScreen] = useState<MobileInterviewScreen>(() => {
     const historyScreen = getMobileInterviewScreenFromHistoryState(window.history.state);
     if (historyScreen) return historyScreen;
     const mode = new URLSearchParams(window.location.search).get('mode');
-    return mode === 'revision' ? 'revision' : mode === 'syntax' ? 'syntax' : 'home';
+    return mode === 'revision'
+      ? 'revision'
+      : mode === 'syntax'
+        ? 'syntax'
+        : mode === 'topic-drill'
+          ? 'kotlin-topic-drill'
+          : mode === 'android-topic-drill'
+            ? 'android-topic-drill'
+          : 'home';
   });
   const [learnMode, setLearnMode] = useState(() => new URLSearchParams(window.location.search).get('mode') === 'learn');
   const [learnProgress, setLearnProgress] = useState<LearnProgress>(() => loadLearnProgress(localStorage));
@@ -139,7 +235,9 @@ export default function MobileInterview() {
   const revisionCloseButtonRef = useRef<HTMLButtonElement>(null);
   const [learnResumeTrackId, setLearnResumeTrackId] = useState('');
   const [learnResumeStageId, setLearnResumeStageId] = useState('');
-  const [historyFilter, setHistoryFilter] = useState<'all' | 'interview' | 'learn' | 'revision' | 'syntax'>('all');
+  const [historyFilter, setHistoryFilter] = useState<'all' | 'interview' | 'learn' | 'revision' | 'syntax' | 'topic-drill' | 'android-topic-drill'>('all');
+  const [sessionActionDialog, setSessionActionDialog] = useState<SessionActionDialog>(null);
+  const sessionActionCancelRef = useRef<HTMLButtonElement>(null);
   const [importantOnly, setImportantOnly] = useState(false);
   const [storageError, setStorageError] = useState('');
   const [questionBank] = useState(() => [
@@ -165,22 +263,57 @@ export default function MobileInterview() {
   const [questionTimeLimitSeconds, setQuestionTimeLimitSeconds] = useState(120);
   const [programQuestionTimeLimitSeconds, setProgramQuestionTimeLimitSeconds] = useState(900);
   const [syntaxLanguage, setSyntaxLanguage] = useState<SyntaxLanguageSelection>('kotlin');
-  const [syntaxRoundSize, setSyntaxRoundSize] = useState<SyntaxRoundSize>('10');
   const [syntaxUseAlgorithm, setSyntaxUseAlgorithm] = useState(true);
-  const [syntaxTimeLimitSeconds, setSyntaxTimeLimitSeconds] = useState(30);
-  const [syntaxTimerEnabled, setSyntaxTimerEnabled] = useState(true);
   const [syntaxTopicIds, setSyntaxTopicIds] = useState<string[]>(['data-access', 'iteration', 'collections', 'everyday-syntax', 'strings']);
   const [syntaxAndroidSamplesEnabled, setSyntaxAndroidSamplesEnabled] = useState(false);
   const [syntaxTrapRoundOnly, setSyntaxTrapRoundOnly] = useState(false);
   const [syntaxMistakesOnly, setSyntaxMistakesOnly] = useState(false);
+  const [kotlinTopicDrillTopicIds, setKotlinTopicDrillTopicIds] = useState<string[]>(
+    () => KOTLIN_TOPIC_DRILL_TOPICS.map(({ id }) => id),
+  );
+  const [kotlinTopicDrillUseAlgorithm, setKotlinTopicDrillUseAlgorithm] = useState(true);
+  const [kotlinTopicDrillMistakesOnly, setKotlinTopicDrillMistakesOnly] = useState(false);
+  const [androidTopicDrillTopicIds, setAndroidTopicDrillTopicIds] = useState<string[]>(
+    () => ANDROID_TOPIC_DRILL_TOPICS.map(({ id }) => id),
+  );
+  const [androidTopicDrillUseAlgorithm, setAndroidTopicDrillUseAlgorithm] = useState(true);
+  const [androidTopicDrillMistakesOnly, setAndroidTopicDrillMistakesOnly] = useState(false);
   const [clockNow, setClockNow] = useState(() => Date.now());
   const [showHistory, setShowHistory] = useState(false);
   const [copyNotice, setCopyNotice] = useState('');
+  const [drillDefaultNotice, setDrillDefaultNotice] = useState('');
   const [codingKeyboardOpen, setCodingKeyboardOpen] = useState(false);
+  const [drillSetupDefaults, setDrillSetupDefaults] = useState<DrillSetupDefaults>(
+    () => loadDrillSetupDefaults(localStorage),
+  );
+  const [syntaxRoundSize, setSyntaxRoundSize] = useState<SyntaxRoundSize>(() => drillSetupDefaults.syntax.questionCount);
+  const [syntaxTimeLimitSeconds, setSyntaxTimeLimitSeconds] = useState<DrillTimerSeconds>(() => drillSetupDefaults.syntax.timerSeconds);
+  const [syntaxTimerEnabled, setSyntaxTimerEnabled] = useState(() => drillSetupDefaults.syntax.timerEnabled);
+  const [kotlinTopicDrillRoundSize, setKotlinTopicDrillRoundSize] = useState<SyntaxRoundSize>(
+    () => drillSetupDefaults['kotlin-topic-drill'].questionCount,
+  );
+  const [kotlinTopicDrillTimeLimitSeconds, setKotlinTopicDrillTimeLimitSeconds] = useState<DrillTimerSeconds>(
+    () => drillSetupDefaults['kotlin-topic-drill'].timerSeconds,
+  );
+  const [kotlinTopicDrillTimerEnabled, setKotlinTopicDrillTimerEnabled] = useState(
+    () => drillSetupDefaults['kotlin-topic-drill'].timerEnabled,
+  );
+  const [androidTopicDrillRoundSize, setAndroidTopicDrillRoundSize] = useState<SyntaxRoundSize>(
+    () => drillSetupDefaults['android-topic-drill'].questionCount,
+  );
+  const [androidTopicDrillTimeLimitSeconds, setAndroidTopicDrillTimeLimitSeconds] = useState<DrillTimerSeconds>(
+    () => drillSetupDefaults['android-topic-drill'].timerSeconds,
+  );
+  const [androidTopicDrillTimerEnabled, setAndroidTopicDrillTimerEnabled] = useState(
+    () => drillSetupDefaults['android-topic-drill'].timerEnabled,
+  );
   const longPressTimer = useRef<number | null>(null);
   const longPressOrigin = useRef<{ x: number; y: number } | null>(null);
   const longPressPointerType = useRef('');
   const longPressHandled = useRef(false);
+  const settingLongPressTimer = useRef<number | null>(null);
+  const settingLongPressHandled = useRef(false);
+  const settingLongPressAction = useRef<(() => void) | null>(null);
   const skipSessionPauseOnHistoryBackRef = useRef(false);
   const [feedback, setFeedback] = useState<{ promptId: string; result: 'correct' | 'incorrect' | 'submitted' | 'skipped'; reveal: boolean; answerViewed: boolean } | null>(null);
   const androidCodeTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -227,7 +360,7 @@ export default function MobileInterview() {
     includeAndroid: syntaxAndroidSamplesEnabled,
   }), [syntaxAndroidSamplesEnabled, syntaxLanguage, syntaxMistakesOnly, syntaxTopicIds, syntaxTrapRoundOnly]);
   const syntaxHistorySessions = useMemo(() => history
-    .filter((entry) => entry.mode === 'syntax' && entry.status === 'finished')
+    .filter((entry) => entry.mode === 'syntax' && entry.status === 'finished' && entry.terminationReason !== 'aborted')
     .sort((first, second) => (first.finishedAt ?? first.startedAt) - (second.finishedAt ?? second.startedAt))
     .map((entry) => ({ questionIds: entry.prompts.map((prompt) => prompt.id) })),
   [history]);
@@ -259,6 +392,100 @@ export default function MobileInterview() {
     syntaxTrapRoundOnly,
     syntaxUseAlgorithm,
   ]);
+  const kotlinTopicDrillSelectorPool = useMemo((): KotlinTopicDrillSelectableQuestion[] => (
+    buildKotlinTopicDrillPrompts().map((prompt) => {
+      const mapping = kotlinTopicDrillMappingsByDrillId.get(prompt.id);
+      if (!mapping) throw new Error(`Kotlin topic drill prompt ${prompt.id} has no source mapping.`);
+      return {
+        id: prompt.id,
+        conceptId: prompt.id,
+        topicId: mapping.topicId,
+        type: 'chooseTool',
+        asked: 'kotlin',
+        difficulty: 'medium',
+        importance: 2,
+        prompt,
+      };
+    })
+  ), []);
+  const kotlinTopicDrillSelectorFilters = useMemo((): SyntaxSelectorFilters => ({
+    topicIds: kotlinTopicDrillTopicIds,
+    languages: ['kotlin'],
+    trapOnly: false,
+    mistakesOnly: kotlinTopicDrillMistakesOnly,
+    includeAndroid: false,
+  }), [kotlinTopicDrillMistakesOnly, kotlinTopicDrillTopicIds]);
+  const kotlinTopicDrillHistorySessions = useMemo(() => history
+    .filter((entry) => entry.mode === 'topic-drill' && entry.status === 'finished' && entry.terminationReason !== 'aborted')
+    .sort((first, second) => (first.finishedAt ?? first.startedAt) - (second.finishedAt ?? second.startedAt))
+    .map((entry) => ({ questionIds: entry.prompts.map((prompt) => prompt.id) })),
+  [history]);
+  const kotlinTopicDrillEligibleQuestions = useMemo(() => getSyntaxEligibleQuestions({
+    pool: kotlinTopicDrillSelectorPool,
+    memory: revisionData.questions,
+    cycle: { currentCycle: revisionData.currentCycle },
+    questionStats,
+    filters: kotlinTopicDrillSelectorFilters,
+    now: clockNow,
+  }), [
+    clockNow,
+    kotlinTopicDrillSelectorFilters,
+    kotlinTopicDrillSelectorPool,
+    questionStats,
+    revisionData.currentCycle,
+    revisionData.questions,
+  ]);
+  const androidTopicDrillSelectorPool = useMemo(() => (
+    buildAndroidTopicDrillPrompts().map((prompt) => {
+      const mapping = androidTopicDrillMappingsByDrillId.get(prompt.id);
+      if (!mapping) throw new Error(`Android topic drill prompt ${prompt.id} has no source mapping.`);
+      return {
+        id: prompt.id,
+        conceptId: prompt.id,
+        topicId: mapping.topicId,
+        type: 'chooseTool' as const,
+        asked: 'kotlin' as const,
+        difficulty: 'medium' as const,
+        importance: 2 as const,
+        prompt,
+      };
+    })
+  ), []);
+  const androidTopicDrillSelectorFilters = useMemo((): SyntaxSelectorFilters => ({
+    topicIds: androidTopicDrillTopicIds,
+    languages: ['kotlin'],
+    trapOnly: false,
+    mistakesOnly: androidTopicDrillMistakesOnly,
+    includeAndroid: false,
+  }), [androidTopicDrillMistakesOnly, androidTopicDrillTopicIds]);
+  const androidTopicDrillHistorySessions = useMemo(() => history
+    .filter((entry) => entry.mode === 'android-topic-drill' && entry.status === 'finished' && entry.terminationReason !== 'aborted')
+    .sort((first, second) => (first.finishedAt ?? first.startedAt) - (second.finishedAt ?? second.startedAt))
+    .map((entry) => ({ questionIds: entry.prompts.map((prompt) => prompt.id) })),
+  [history]);
+  const androidTopicDrillEligibleQuestions = useMemo(() => getSyntaxEligibleQuestions({
+    pool: androidTopicDrillSelectorPool,
+    memory: revisionData.questions,
+    cycle: { currentCycle: revisionData.currentCycle },
+    questionStats,
+    filters: androidTopicDrillSelectorFilters,
+    now: clockNow,
+  }), [
+    androidTopicDrillSelectorFilters,
+    androidTopicDrillSelectorPool,
+    clockNow,
+    questionStats,
+    revisionData.currentCycle,
+    revisionData.questions,
+  ]);
+  const availableAndroidTopicDrillPrompts = useMemo(
+    () => androidTopicDrillEligibleQuestions.map(({ prompt }) => prompt),
+    [androidTopicDrillEligibleQuestions],
+  );
+  const availableKotlinTopicDrillPrompts = useMemo(
+    () => kotlinTopicDrillEligibleQuestions.map(({ prompt }) => prompt),
+    [kotlinTopicDrillEligibleQuestions],
+  );
   const syntaxFlashcards = useMemo(() => syntaxReference.flatMap((section) => (
     syntaxTopicIds.includes(section.id)
       ? section.concepts.flatMap((concept) => (syntaxLanguage === 'both'
@@ -341,9 +568,12 @@ export default function MobileInterview() {
 
   const enterSessionScreen = () => navigateToScreen('session');
 
-  const updateLearnMode = (enabled: boolean, addHistoryEntry = true) => {
+  const updateLearnMode = async (enabled: boolean, addHistoryEntry = true) => {
     if (enabled && session?.status === 'running') {
-      if (!window.confirm('Enter Learn & Q&A? The current interview question will be paused.')) return;
+      if (!await confirmDialog('The current interview question will be paused.', {
+        title: 'Enter Learn & Q&A?',
+        confirmLabel: 'Pause and continue',
+      })) return;
       const paused = pauseMobileInterviewSession(session);
       try {
         saveMobileInterviewSession(localStorage, paused);
@@ -363,9 +593,12 @@ export default function MobileInterview() {
     window.history[addHistoryEntry ? 'pushState' : 'replaceState'](nextState, '', url);
   };
 
-  const updateRevisionMode = (enabled: boolean) => {
+  const updateRevisionMode = async (enabled: boolean) => {
     if (enabled && session && session.status !== 'finished') {
-      if (!window.confirm('Enter Smart Revision? The current interview will be paused and kept for later.')) return;
+      if (!await confirmDialog('The current interview will be paused and kept for later.', {
+        title: 'Enter Smart Revision?',
+        confirmLabel: 'Pause and continue',
+      })) return;
       if (session.status === 'running') {
         const paused = pauseMobileInterviewSession(session);
         try {
@@ -382,9 +615,12 @@ export default function MobileInterview() {
     else goBackToScreen('home', null);
   };
 
-  const updateSyntaxMode = (enabled: boolean) => {
+  const updateSyntaxMode = async (enabled: boolean) => {
     if (enabled && session?.status === 'running') {
-      if (!window.confirm('Enter Syntax Drill? The current interview will be paused and kept for later.')) return;
+      if (!await confirmDialog('The current interview will be paused and kept for later.', {
+        title: 'Enter Syntax Drill?',
+        confirmLabel: 'Pause and continue',
+      })) return;
       const paused = pauseMobileInterviewSession(session);
       try {
         saveMobileInterviewSession(localStorage, paused);
@@ -399,12 +635,95 @@ export default function MobileInterview() {
     else goBackToScreen('home', null);
   };
 
+  const updateKotlinTopicDrillMode = async (enabled: boolean) => {
+    if (enabled && session?.status === 'running') {
+      if (!await confirmDialog('The current interview will be paused and kept for later.', {
+        title: `Enter ${KOTLIN_TOPIC_DRILL_TITLE}?`,
+        confirmLabel: 'Pause and continue',
+      })) return;
+      const paused = pauseMobileInterviewSession(session);
+      try {
+        saveMobileInterviewSession(localStorage, paused);
+        setSession(paused);
+      } catch {
+        setStorageError('The interview could not be saved. Stay on this screen and try again.');
+        return;
+      }
+    }
+    setLearnMode(false);
+    if (enabled) navigateToScreen('kotlin-topic-drill', 'topic-drill');
+    else goBackToScreen('home', null);
+  };
+
+  const updateAndroidTopicDrillMode = async (enabled: boolean) => {
+    if (enabled && session?.status === 'running') {
+      if (!await confirmDialog('The current interview will be paused and kept for later.', {
+        title: `Enter ${ANDROID_TOPIC_DRILL_TITLE}?`,
+        confirmLabel: 'Pause and continue',
+      })) return;
+      const paused = pauseMobileInterviewSession(session);
+      try {
+        saveMobileInterviewSession(localStorage, paused);
+        setSession(paused);
+      } catch {
+        setStorageError('The interview could not be saved. Stay on this screen and try again.');
+        return;
+      }
+    }
+    setLearnMode(false);
+    if (enabled) navigateToScreen('android-topic-drill', 'android-topic-drill');
+    else goBackToScreen('home', null);
+  };
+
+  const setDrillSetupDefault = (mode: DrillSetupMode, change: Partial<DrillSetupPreference>) => {
+    const preference = { ...drillSetupDefaults[mode], ...change };
+    const updatedDefaults = { ...drillSetupDefaults, [mode]: preference };
+    try {
+      saveDrillSetupDefaults(localStorage, updatedDefaults);
+    } catch {
+      setDrillDefaultNotice(`Could not save the ${getDrillModeLabel(mode)} default. Check browser storage and try again.`);
+      return;
+    }
+
+    setDrillSetupDefaults(updatedDefaults);
+    if (mode === 'syntax') {
+      if (change.questionCount) setSyntaxRoundSize(change.questionCount);
+      if (change.timerSeconds) setSyntaxTimeLimitSeconds(change.timerSeconds);
+      if (change.timerEnabled !== undefined) setSyntaxTimerEnabled(change.timerEnabled);
+    } else if (mode === 'kotlin-topic-drill') {
+      if (change.questionCount) setKotlinTopicDrillRoundSize(change.questionCount);
+      if (change.timerSeconds) setKotlinTopicDrillTimeLimitSeconds(change.timerSeconds);
+      if (change.timerEnabled !== undefined) setKotlinTopicDrillTimerEnabled(change.timerEnabled);
+    } else {
+      if (change.questionCount) setAndroidTopicDrillRoundSize(change.questionCount);
+      if (change.timerSeconds) setAndroidTopicDrillTimeLimitSeconds(change.timerSeconds);
+      if (change.timerEnabled !== undefined) setAndroidTopicDrillTimerEnabled(change.timerEnabled);
+    }
+
+    const modeLabel = getDrillModeLabel(mode);
+    if (change.questionCount) {
+      setDrillDefaultNotice(`Default question count for ${modeLabel} changed to ${change.questionCount === 'all' ? 'All eligible questions' : change.questionCount}.`);
+    } else if (change.timerEnabled === false) {
+      setDrillDefaultNotice(`Default timer for ${modeLabel} changed to Untimed.`);
+    } else if (change.timerSeconds) {
+      setDrillDefaultNotice(`Default timer for ${modeLabel} changed to ${change.timerSeconds} seconds.`);
+    }
+  };
+
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
       const mode = new URLSearchParams(window.location.search).get('mode');
       const nextLearnMode = mode === 'learn';
       const nextScreen = getMobileInterviewScreenFromHistoryState(event.state)
-        ?? (mode === 'revision' ? 'revision' : mode === 'syntax' ? 'syntax' : 'home');
+        ?? (mode === 'revision'
+          ? 'revision'
+          : mode === 'syntax'
+            ? 'syntax'
+            : mode === 'topic-drill'
+              ? 'kotlin-topic-drill'
+              : mode === 'android-topic-drill'
+                ? 'android-topic-drill'
+              : 'home');
       setLearnMode(nextLearnMode);
       const skipPause = skipSessionPauseOnHistoryBackRef.current;
       skipSessionPauseOnHistoryBackRef.current = false;
@@ -674,10 +993,6 @@ export default function MobileInterview() {
     });
   }, []);
 
-  const sourceQuestion = currentPrompt
-    ? interviewQuestions.find((question) => question.prompt === currentPrompt.text
-      && getMobileSectionTitle(question) === currentPrompt.sectionTitle)
-    : undefined;
   const answeredCount = session?.prompts.filter((prompt) => prompt.answered).length ?? 0;
   const skippedCount = session?.prompts.filter((prompt) => prompt.skipped).length ?? 0;
   const importantCount = session?.prompts.filter((prompt) => prompt.important).length ?? 0;
@@ -701,8 +1016,12 @@ export default function MobileInterview() {
   const revealedAnswerCount = progressSessions.reduce((total, entry) => total + entry.prompts.filter((prompt) => prompt.referenceRevealed).length, 0);
   const skippedQuestionCount = progressSessions.reduce((total, entry) => total + entry.prompts.filter((prompt) => prompt.skipped).length, 0);
 
-  const clearQuestionStats = () => {
-    if (!window.confirm('Clear all question statistics and importance ratings? This cannot be undone.')) return;
+  const clearQuestionStats = async () => {
+    if (!await confirmDialog('This permanently clears all question statistics and importance ratings.', {
+      title: 'Clear question statistics?',
+      confirmLabel: 'Clear statistics',
+      destructive: true,
+    })) return;
     try {
       clearMobileInterviewQuestionStats(localStorage);
       setQuestionStats({});
@@ -712,9 +1031,13 @@ export default function MobileInterview() {
     }
   };
 
-  const beginSession = (schedule?: MobileInterviewSchedule) => {
+  const beginSession = async (schedule?: MobileInterviewSchedule) => {
     if (session && session.status !== 'finished'
-      && !window.confirm('Starting another interview will replace the saved interview in progress. Continue?')) return;
+      && !await confirmDialog('Starting another interview will replace the saved interview in progress.', {
+        title: 'Replace the current interview?',
+        confirmLabel: 'Replace and start',
+        destructive: true,
+      })) return;
     const setIds = schedule?.setIds ?? selectedSetIds;
     const sectionIds = schedule
       ? schedule.sectionIds.length > 0
@@ -723,7 +1046,9 @@ export default function MobileInterview() {
       : selectedSectionIds;
     const prompts = getSectionOrientedPrompts(questionBank, questionSets, setIds, sectionIds);
     if (prompts.length === 0) {
-      if (schedule) window.alert('This calendar interview uses categories from an older question bank. Remove it and create a new interview with the current categories.');
+      if (schedule) await showAlert('This calendar interview uses categories from an older question bank. Remove it and create a new interview with the current categories.', {
+        title: 'Interview categories unavailable',
+      });
       return;
     }
     const selectedSetsForSession = questionSets.filter((set) => setIds.includes(set.id));
@@ -755,9 +1080,13 @@ export default function MobileInterview() {
     setRevisionSetupOpen(true);
   };
 
-  const beginRevisionSession = (mustKnowOnly = false, everything = false) => {
+  const beginRevisionSession = async (mustKnowOnly = false, everything = false) => {
     if (session && session.status !== 'finished'
-      && !window.confirm('Starting Smart Revision will replace the saved session in progress. Continue?')) return;
+      && !await confirmDialog('Starting Smart Revision will replace the saved session in progress.', {
+        title: 'Replace the current session?',
+        confirmLabel: 'Replace and start',
+        destructive: true,
+      })) return;
     const setIds = everything ? questionSets.map((set) => set.id) : revisionSetIds.length ? revisionSetIds : revisionSetupOpen ? [] : questionSets.map((set) => set.id);
     const sectionIds = everything ? questionSets.flatMap((set) => set.sections.map((section) => section.id)) : revisionSectionIds.length ? revisionSectionIds : revisionSetupOpen ? [] : questionSets
       .filter((set) => setIds.includes(set.id))
@@ -835,14 +1164,18 @@ export default function MobileInterview() {
     });
   };
 
-  const beginLearnQuiz = (
+  const beginLearnQuiz = async (
     track: LearnTrackProgress,
     stage: LearnStage,
     prompts: MobileInterviewPrompt[],
     options: { questionTimeSeconds: number; programTimeSeconds: number },
   ) => {
     if (session && session.status !== 'finished'
-      && !window.confirm('Starting a Learn quiz will replace the saved interview in progress. Continue?')) return;
+      && !await confirmDialog('Starting a Learn quiz will replace the saved interview in progress.', {
+        title: 'Replace the current session?',
+        confirmLabel: 'Replace and start',
+        destructive: true,
+      })) return;
     const sets = questionSets.filter((set) => track.setIds.includes(set.id));
     setSession(createMobileInterviewSession(
       prompts,
@@ -866,9 +1199,13 @@ export default function MobileInterview() {
     enterSessionScreen();
   };
 
-  const beginSyntaxSession = () => {
+  const beginSyntaxSession = async () => {
     if (session && session.status !== 'finished'
-      && !window.confirm('Starting a Syntax Drill will replace the saved session in progress. Continue?')) return;
+      && !await confirmDialog('Starting a Syntax Drill will replace the saved session in progress.', {
+        title: 'Replace the current session?',
+        confirmLabel: 'Replace and start',
+        destructive: true,
+      })) return;
     const now = Date.now();
     let roundPrompts: MobileInterviewPrompt[];
     let selectedCycle: number | undefined;
@@ -936,6 +1273,164 @@ export default function MobileInterview() {
               questionTimeLimitSeconds: syntaxTimeLimitSeconds,
               programQuestionTimeLimitSeconds: programQuestionTimeLimitSeconds || 900,
             }
+          : { untimed: true }),
+      },
+    ));
+    setImportantOnly(false);
+    setFeedback(null);
+    enterSessionScreen();
+  };
+
+  const beginKotlinTopicDrillSession = async () => {
+    if (session && session.status !== 'finished'
+      && !await confirmDialog(`Starting ${KOTLIN_TOPIC_DRILL_TITLE} will replace the saved session in progress.`, {
+        title: 'Replace the current session?',
+        confirmLabel: 'Replace and start',
+        destructive: true,
+      })) return;
+    if (availableKotlinTopicDrillPrompts.length === 0) {
+      setStorageError(kotlinTopicDrillMistakesOnly
+        ? 'No Kotlin Topic Drill mistakes match these filters yet. Turn off Mistakes only or select another topic.'
+        : 'Select at least one Kotlin topic to start the drill.');
+      return;
+    }
+    const now = Date.now();
+    const roundSize = kotlinTopicDrillRoundSize === 'all'
+      ? availableKotlinTopicDrillPrompts.length
+      : Number(kotlinTopicDrillRoundSize);
+    let prompts: MobileInterviewPrompt[];
+    let selectedCycle: number | undefined;
+    if (kotlinTopicDrillUseAlgorithm) {
+      const eligibleQuestionIds = kotlinTopicDrillEligibleQuestions.map(({ id }) => id);
+      const selection = selectSyntaxDrillQuestions({
+        pool: kotlinTopicDrillSelectorPool,
+        memory: revisionData.questions,
+        cycle: { currentCycle: revisionData.currentCycle },
+        questionStats,
+        recentSessions: [...kotlinTopicDrillHistorySessions].reverse(),
+        cycleAppearanceCounts: getSyntaxCycleAppearanceCounts(
+          kotlinTopicDrillHistorySessions,
+          eligibleQuestionIds,
+        ),
+        userPriority: Object.fromEntries(kotlinTopicDrillSelectorPool.map((question) => [
+          question.id,
+          getSyntaxPriorityFromStars(questionStats[question.id]?.importanceRating),
+        ])),
+        options: {
+          ...kotlinTopicDrillSelectorFilters,
+          size: roundSize,
+          isAll: kotlinTopicDrillRoundSize === 'all',
+          fixedOrder: false,
+          mix: SMART_REVISION_CONFIG.defaultSlots,
+          importanceGuarantee: SYNTAX_DRILL_CONFIG.importanceGuarantee,
+          cooldownSessions: SYNTAX_DRILL_CONFIG.cooldownSessions,
+        },
+        now,
+        random: Math.random,
+      });
+      selectedCycle = selection.diagnostics.coverage.cycleNumber;
+      prompts = selection.picks.map(({ question }) => question.prompt);
+    } else {
+      prompts = availableKotlinTopicDrillPrompts.slice(0, roundSize);
+    }
+    if (prompts.length === 0) {
+      setStorageError('No Kotlin Topic Drill questions match these choices.');
+      return;
+    }
+    if (selectedCycle !== undefined && selectedCycle > revisionData.currentCycle) {
+      setRevisionData({ ...revisionData, currentCycle: selectedCycle, modifiedAt: now });
+    }
+    setStorageError('');
+    setSession(createMobileInterviewSession(
+      prompts,
+      'kotlin',
+      0,
+      now,
+      {
+        title: KOTLIN_TOPIC_DRILL_TITLE,
+        setIds: [...new Set(prompts.map((prompt) => prompt.checklistId))],
+        mode: 'topic-drill',
+        ...(kotlinTopicDrillTimerEnabled
+          ? { questionTimeLimitSeconds: kotlinTopicDrillTimeLimitSeconds }
+          : { untimed: true }),
+      },
+    ));
+    setImportantOnly(false);
+    setFeedback(null);
+    enterSessionScreen();
+  };
+
+  const beginAndroidTopicDrillSession = async () => {
+    if (session && session.status !== 'finished'
+      && !await confirmDialog(`Starting ${ANDROID_TOPIC_DRILL_TITLE} will replace the saved session in progress.`, {
+        title: 'Replace the current session?',
+        confirmLabel: 'Replace and start',
+        destructive: true,
+      })) return;
+    if (availableAndroidTopicDrillPrompts.length === 0) {
+      setStorageError(androidTopicDrillMistakesOnly
+        ? 'No Android Topic Drill mistakes match these filters yet. Turn off Mistakes only or select another topic.'
+        : 'Select at least one Android topic to start the drill.');
+      return;
+    }
+    const now = Date.now();
+    const roundSize = androidTopicDrillRoundSize === 'all'
+      ? availableAndroidTopicDrillPrompts.length
+      : Number(androidTopicDrillRoundSize);
+    let prompts: MobileInterviewPrompt[];
+    let selectedCycle: number | undefined;
+    if (androidTopicDrillUseAlgorithm) {
+      const eligibleQuestionIds = androidTopicDrillEligibleQuestions.map(({ id }) => id);
+      const selection = selectSyntaxDrillQuestions({
+        pool: androidTopicDrillSelectorPool,
+        memory: revisionData.questions,
+        cycle: { currentCycle: revisionData.currentCycle },
+        questionStats,
+        recentSessions: [...androidTopicDrillHistorySessions].reverse(),
+        cycleAppearanceCounts: getSyntaxCycleAppearanceCounts(
+          androidTopicDrillHistorySessions,
+          eligibleQuestionIds,
+        ),
+        userPriority: Object.fromEntries(androidTopicDrillSelectorPool.map((question) => [
+          question.id,
+          getSyntaxPriorityFromStars(questionStats[question.id]?.importanceRating),
+        ])),
+        options: {
+          ...androidTopicDrillSelectorFilters,
+          size: roundSize,
+          isAll: androidTopicDrillRoundSize === 'all',
+          fixedOrder: false,
+          mix: SMART_REVISION_CONFIG.defaultSlots,
+          importanceGuarantee: SYNTAX_DRILL_CONFIG.importanceGuarantee,
+          cooldownSessions: SYNTAX_DRILL_CONFIG.cooldownSessions,
+        },
+        now,
+        random: Math.random,
+      });
+      selectedCycle = selection.diagnostics.coverage.cycleNumber;
+      prompts = selection.picks.map(({ question }) => question.prompt);
+    } else {
+      prompts = availableAndroidTopicDrillPrompts.slice(0, roundSize);
+    }
+    if (prompts.length === 0) {
+      setStorageError('No Android Topic Drill questions match these choices.');
+      return;
+    }
+    if (selectedCycle !== undefined && selectedCycle > revisionData.currentCycle) {
+      setRevisionData({ ...revisionData, currentCycle: selectedCycle, modifiedAt: now });
+    }
+    setStorageError('');
+    setSession(createMobileInterviewSession(
+      prompts,
+      'kotlin',
+      0,
+      now,
+      {
+        title: ANDROID_TOPIC_DRILL_TITLE,
+        setIds: [...new Set(prompts.map((prompt) => prompt.checklistId))],
+        mode: 'android-topic-drill',
+        ...(androidTopicDrillTimerEnabled
+          ? { questionTimeLimitSeconds: androidTopicDrillTimeLimitSeconds }
           : { untimed: true }),
       },
     ));
@@ -1087,8 +1582,9 @@ export default function MobileInterview() {
     });
   };
 
-  const revealSyntaxAnswer = () => {
-    if (!session || session.mode !== 'syntax' || !currentPrompt || session.status !== 'running') return;
+  const revealDrillAnswer = () => {
+    if (!session || (session.mode !== 'syntax' && !isTopicDrillMode(session.mode))
+      || !currentPrompt || (session.status !== 'running' && !currentPrompt.timeExpired)) return;
     recordQuestionStat(session.id, currentPrompt.id, recordMobileInterviewQuestionSkipped, 'skipped-question statistics');
     recordRevisionAssessment(session.id, currentPrompt.id, 'skipped');
     const revealedSession = {
@@ -1159,6 +1655,16 @@ export default function MobileInterview() {
     });
   };
 
+  const toggleFeedbackAnswer = () => {
+    if (!feedback) return;
+    const promptId = feedback.promptId;
+    const reveal = !feedback.reveal;
+    if (reveal) updatePrompt(promptId, { referenceRevealed: true });
+    setFeedback((current) => current?.promptId === promptId
+      ? { ...current, reveal, answerViewed: true }
+      : current);
+  };
+
   const tryCodingSolution = (code: string) => {
     if (!currentPrompt) return;
     const language = currentPrompt.codingLanguage ?? 'kotlin';
@@ -1195,7 +1701,8 @@ export default function MobileInterview() {
   }, []);
 
   useEffect(() => {
-    if (!feedback || feedback.answerViewed || currentPrompt?.kind === 'coding' || session?.mode === 'syntax') return undefined;
+    if (!feedback || feedback.answerViewed
+      || !shouldAutoAdvanceAfterFeedback(session?.mode, currentPrompt?.kind)) return undefined;
     const timeout = window.setTimeout(() => advanceAfterFeedback(feedback.promptId), 3000);
     return () => window.clearTimeout(timeout);
   }, [feedback?.promptId, feedback?.answerViewed, currentPrompt?.kind, session?.mode, advanceAfterFeedback]);
@@ -1224,9 +1731,7 @@ export default function MobileInterview() {
     setSession((current) => current && resumeMobileInterviewSession(current));
   };
 
-  const exitSession = () => {
-    const flowName = session?.mode === 'revision' ? 'revision' : session?.mode === 'syntax' ? 'Syntax Drill' : 'interview';
-    if (session?.status === 'running' && !window.confirm(`Pause this ${flowName} and return to the Mobile Interview landing page?`)) return;
+  const completeExitSession = () => {
     if (session?.status === 'running') {
       const paused = pauseMobileInterviewSession(session);
       try {
@@ -1238,45 +1743,82 @@ export default function MobileInterview() {
       setSession(paused);
       skipSessionPauseOnHistoryBackRef.current = true;
     }
+    setSessionActionDialog(null);
     setFeedback(null);
     if (session?.mode === 'learn') setLearnResumeTrackId('');
     const navigatedBack = goBackToScreen(
-      session?.mode === 'revision' ? 'revision' : session?.mode === 'syntax' ? 'syntax' : 'home',
-      session?.mode === 'revision' ? 'revision' : session?.mode === 'syntax' ? 'syntax' : null,
+      getMobileInterviewSetupScreen(session?.mode),
+      getMobileInterviewModeQuery(session?.mode),
+    );
+    if (!navigatedBack) skipSessionPauseOnHistoryBackRef.current = false;
+  };
+
+  const exitSession = () => {
+    if (session?.status === 'running') {
+      setSessionActionDialog('pause');
+      return;
+    }
+    completeExitSession();
+  };
+
+  const completeAbortSession = () => {
+    if (!session) return;
+    const abortedSession = abortMobileInterviewSession(session);
+    const nextHistory = [abortedSession, ...history.filter((entry) => entry.id !== abortedSession.id)];
+    try {
+      saveMobileInterviewHistory(localStorage, nextHistory);
+      saveMobileInterviewSession(localStorage, null);
+    } catch {
+      setStorageError('This browser could not save the aborted attempt. Check browser storage and try again.');
+      return;
+    }
+    setHistory(nextHistory);
+    setSession(null);
+    setSessionActionDialog(null);
+    skipSessionPauseOnHistoryBackRef.current = true;
+    if (session.mode === 'learn') setLearnResumeTrackId('');
+    setFeedback(null);
+    setImportantOnly(false);
+    const navigatedBack = goBackToScreen(
+      getMobileInterviewSetupScreen(session.mode),
+      getMobileInterviewModeQuery(session.mode),
     );
     if (!navigatedBack) skipSessionPauseOnHistoryBackRef.current = false;
   };
 
   const abortSession = () => {
-    const flowName = session?.mode === 'revision' ? 'revision' : session?.mode === 'syntax' ? 'Syntax Drill' : 'interview';
-    if (!session || !window.confirm(`Abort this ${flowName}? Your current answers and this attempt will be discarded, and it will not appear in History.`)) return;
-    skipSessionPauseOnHistoryBackRef.current = true;
-    setSession(null);
-    if (session.mode === 'learn') setLearnResumeTrackId('');
-    setFeedback(null);
-    setImportantOnly(false);
-    const navigatedBack = goBackToScreen(
-      session.mode === 'revision' ? 'revision' : session.mode === 'syntax' ? 'syntax' : 'home',
-      session.mode === 'revision' ? 'revision' : session.mode === 'syntax' ? 'syntax' : null,
-    );
-    if (!navigatedBack) skipSessionPauseOnHistoryBackRef.current = false;
+    if (session) setSessionActionDialog('abort');
   };
 
-  const discardSession = () => {
-    if (!window.confirm('Start a new round? This completed attempt will remain in History.')) return;
+  useEffect(() => {
+    if (!sessionActionDialog) return undefined;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    sessionActionCancelRef.current?.focus();
+    return () => previousFocus?.focus();
+  }, [sessionActionDialog]);
+
+  const discardSession = async () => {
+    if (!await confirmDialog('This completed attempt will remain in History.', {
+      title: 'Start a new round?',
+      confirmLabel: 'Start another round',
+    })) return;
     setSession(null);
     setFeedback(null);
     setImportantOnly(false);
-    const targetScreen = session?.mode === 'revision' ? 'revision' : session?.mode === 'syntax' ? 'syntax' : 'practice';
-    navigateToScreen(targetScreen, targetScreen === 'revision' ? 'revision' : targetScreen === 'syntax' ? 'syntax' : null, true);
+    const targetScreen = getMobileInterviewSetupScreen(session?.mode, 'practice');
+    navigateToScreen(targetScreen, getMobileInterviewModeQuery(session?.mode), true);
   };
 
-  const finishSessionEarly = () => {
-    const flowName = session?.mode === 'revision' ? 'revision' : session?.mode === 'syntax' ? 'Syntax Drill' : 'interview';
-    if (!session || !window.confirm(`End this ${flowName} now and open the recap?`)) return;
+  const finishSessionEarly = async () => {
+    const flowName = getMobileInterviewFlowName(session?.mode);
+    if (!session || !await confirmDialog(`This will finish the current session and open its recap.`, {
+      title: `End this ${flowName} now?`,
+      confirmLabel: 'Finish and review',
+    })) return;
     let sessionToFinish = session;
     const prompt = session.prompts[session.activeIndex];
-    if ((session.mode === 'revision' || session.mode === 'syntax') && prompt && !prompt.skipped && !prompt.answerResult) {
+    if ((session.mode === 'revision' || session.mode === 'syntax' || isTopicDrillMode(session.mode))
+      && prompt && !prompt.skipped && !prompt.answerResult) {
       recordQuestionStat(session.id, prompt.id, recordMobileInterviewQuestionSkipped, 'skipped-question statistics');
       recordRevisionAssessment(session.id, prompt.id, 'skipped');
       sessionToFinish = {
@@ -1296,10 +1838,10 @@ export default function MobileInterview() {
     if (session?.status === 'finished') setSession(null);
     if (finishedLearnTrackId) setLearnResumeTrackId(finishedLearnTrackId);
     setLearnResumeStageId('');
-    const targetScreen = finishedMode === 'revision' ? 'revision' : finishedMode === 'syntax' ? 'syntax' : 'home';
+    const targetScreen = getMobileInterviewSetupScreen(finishedMode);
     navigateToScreen(
       targetScreen,
-      finishedMode === 'learn' ? 'learn' : targetScreen === 'revision' ? 'revision' : targetScreen === 'syntax' ? 'syntax' : null,
+      finishedMode === 'learn' ? 'learn' : getMobileInterviewModeQuery(finishedMode),
       true,
     );
   };
@@ -1395,7 +1937,13 @@ export default function MobileInterview() {
       ? entry.mode === 'revision'
       : historyFilter === 'syntax'
         ? entry.mode === 'syntax'
-        : historyFilter === 'learn' ? entry.mode === 'learn' : entry.mode !== 'learn' && entry.mode !== 'revision' && entry.mode !== 'syntax'));
+        : historyFilter === 'android-topic-drill'
+          ? entry.mode === 'android-topic-drill'
+          : historyFilter === 'topic-drill'
+            ? entry.mode === 'topic-drill'
+            : historyFilter === 'learn'
+              ? entry.mode === 'learn'
+              : entry.mode !== 'learn' && entry.mode !== 'revision' && entry.mode !== 'syntax' && !isTopicDrillMode(entry.mode)));
   const toggleCategory = (categoryId: string, checked: boolean) => {
     const nextCategoryIds = checked
       ? [...new Set([...selectedSetIds, categoryId])]
@@ -1504,33 +2052,117 @@ export default function MobileInterview() {
     );
   };
 
+  const renderSessionActionDialog = () => {
+    if (!sessionActionDialog || !session) return null;
+    const isAbort = sessionActionDialog === 'abort';
+    const flowName = getMobileInterviewFlowName(session.mode);
+    return createPortal(
+      <div
+        className="mobile-session-action-overlay"
+        onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setSessionActionDialog(null);
+        }}
+      >
+        <section
+          className="mobile-session-action-dialog"
+          role={isAbort ? 'alertdialog' : 'dialog'}
+          aria-modal="true"
+          aria-labelledby="mobile-session-action-title"
+          aria-describedby="mobile-session-action-description"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              setSessionActionDialog(null);
+              return;
+            }
+            if (event.key !== 'Tab') return;
+            const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+            const first = buttons[0];
+            const last = buttons[buttons.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+              event.preventDefault();
+              last?.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+              event.preventDefault();
+              first?.focus();
+            }
+          }}
+        >
+          <header>
+            <div>
+              <span className="mobile-interview-kicker">{isAbort ? 'End attempt' : 'Leave session'}</span>
+              <h2 id="mobile-session-action-title">{isAbort ? `Abort ${flowName}?` : `Pause ${flowName}?`}</h2>
+            </div>
+            <button
+              type="button"
+              className="mobile-session-action-close"
+              aria-label="Close dialog"
+              onClick={() => setSessionActionDialog(null)}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+            </button>
+          </header>
+          <p id="mobile-session-action-description">
+            {isAbort
+              ? 'This attempt and any answers saved so far will be kept in History with an Aborted status, so you can review it later.'
+              : `Your progress will be saved. You can continue this ${flowName} later from its setup page.`}
+          </p>
+          <footer>
+            <button
+              ref={sessionActionCancelRef}
+              type="button"
+              className="secondary-button"
+              autoFocus
+              onClick={() => setSessionActionDialog(null)}
+            >
+              {isAbort ? 'Keep attempt' : 'Continue practicing'}
+            </button>
+            <button
+              type="button"
+              className={isAbort ? 'mobile-session-action-danger' : 'primary-button'}
+              onClick={isAbort ? completeAbortSession : completeExitSession}
+            >
+              {isAbort ? 'Abort and save to History' : 'Pause and return'}
+            </button>
+          </footer>
+        </section>
+      </div>,
+      document.body,
+    );
+  };
+
   if (learnMode && screen !== 'session' && !(session?.status === 'finished' && screen === 'recap')) {
-    return <LearnQA
-      questionBank={questionBank}
-      questionSets={questionSets}
-      questionStats={questionStats}
-      revisionData={revisionData}
-      onRevisionPriorityChange={changeRevisionPriority}
-      latestResultsByTrack={latestLearnResultsByTrack}
-      progress={learnProgress}
-      onProgressChange={setLearnProgress}
-      initialTrackId={learnResumeTrackId}
-      initialStageId={learnResumeStageId}
-      interviewToResume={session && session.status !== 'finished' ? session : null}
-      onResumeInterview={() => {
-        if (session?.status === 'paused') setSession(resumeMobileInterviewSession(session));
-        enterSessionScreen();
-      }}
-      onAbortInterview={abortSession}
-      onStartQuiz={(track, stage, prompts, options) => beginLearnQuiz(track, stage, prompts, options)}
-      onBackToInterview={() => {
-        setLearnMode(false);
-        setLearnResumeTrackId('');
-        setLearnResumeStageId('');
-        goBackToScreen('home', null);
-      }}
-      storageError={storageError}
-    />;
+    return (
+      <>
+        <LearnQA
+          questionBank={questionBank}
+          questionSets={questionSets}
+          questionStats={questionStats}
+          revisionData={revisionData}
+          onRevisionPriorityChange={changeRevisionPriority}
+          latestResultsByTrack={latestLearnResultsByTrack}
+          progress={learnProgress}
+          onProgressChange={setLearnProgress}
+          initialTrackId={learnResumeTrackId}
+          initialStageId={learnResumeStageId}
+          interviewToResume={session && session.status !== 'finished' ? session : null}
+          onResumeInterview={() => {
+            if (session?.status === 'paused') setSession(resumeMobileInterviewSession(session));
+            enterSessionScreen();
+          }}
+          onAbortInterview={abortSession}
+          onStartQuiz={(track, stage, prompts, options) => beginLearnQuiz(track, stage, prompts, options)}
+          onBackToInterview={() => {
+            setLearnMode(false);
+            setLearnResumeTrackId('');
+            setLearnResumeStageId('');
+            goBackToScreen('home', null);
+          }}
+          storageError={storageError}
+        />
+        {renderSessionActionDialog()}
+      </>
+    );
   }
 
   if (screen === 'revision') {
@@ -1749,30 +2381,50 @@ export default function MobileInterview() {
               ['20', '20'],
               ['all', 'All'],
             ] as const).map(([count, label]) => (
-              <label key={count} className={syntaxRoundSize === count ? 'selected' : ''}>
+              <LongPressDefaultOption
+                key={count}
+                className={syntaxRoundSize === count ? 'selected' : ''}
+                title="Long-press to make this question count the Syntax Drill default"
+                onMakeDefault={() => setDrillSetupDefault('syntax', { questionCount: count })}
+              >
                 <input type="radio" name="syntax-round-size" checked={syntaxRoundSize === count} onChange={() => setSyntaxRoundSize(count)} />
                 <span>{label}</span>
-              </label>
+              </LongPressDefaultOption>
             ))}
           </fieldset>
+          <p className="mobile-syntax-timer-note" role="status" aria-live="polite">
+            {drillDefaultNotice || 'Long-press a question count or timer choice to make it the default for Syntax Drill.'}
+          </p>
           <label className="mobile-interview-random-toggle">
             <input type="checkbox" checked={syntaxUseAlgorithm} onChange={(event) => setSyntaxUseAlgorithm(event.target.checked)} />
             <span><strong>Use selection algorithm (recommended)</strong><small>Prioritizes due, weak, unseen, and important questions while spacing out recent repeats. Turn it off to use bank order, which can repeat questions in a new drill.</small></span>
           </label>
           <fieldset className="mobile-syntax-choice-group">
             <legend>Timer</legend>
-            <label className={!syntaxTimerEnabled ? 'selected' : ''}>
+            <LongPressDefaultOption
+              className={!syntaxTimerEnabled ? 'selected' : ''}
+              title="Long-press to make Untimed the Syntax Drill default"
+              onMakeDefault={() => setDrillSetupDefault('syntax', { timerEnabled: false })}
+            >
               <input type="radio" name="syntax-timer" checked={!syntaxTimerEnabled} onChange={() => setSyntaxTimerEnabled(false)} />
               <span>Untimed</span>
-            </label>
-            {[30, 60, 120].map((seconds) => (
-              <label key={seconds} className={syntaxTimerEnabled && syntaxTimeLimitSeconds === seconds ? 'selected' : ''}>
+            </LongPressDefaultOption>
+            {([30, 60, 120] as const).map((seconds) => (
+              <LongPressDefaultOption
+                key={seconds}
+                className={syntaxTimerEnabled && syntaxTimeLimitSeconds === seconds ? 'selected' : ''}
+                title={`Long-press to make ${seconds} seconds the Syntax Drill default`}
+                onMakeDefault={() => setDrillSetupDefault('syntax', {
+                  timerEnabled: true,
+                  timerSeconds: seconds,
+                })}
+              >
                 <input type="radio" name="syntax-timer" checked={syntaxTimerEnabled && syntaxTimeLimitSeconds === seconds} onChange={() => {
                   setSyntaxTimeLimitSeconds(seconds);
                   setSyntaxTimerEnabled(true);
                 }} />
                 <span>{seconds} sec</span>
-              </label>
+              </LongPressDefaultOption>
             ))}
           </fieldset>
           <p className="mobile-syntax-timer-note">All Syntax Drill questions, including Android topics, are multiple choice and use the selected timer.</p>
@@ -1813,12 +2465,179 @@ export default function MobileInterview() {
     );
   }
 
+  if (screen === 'kotlin-topic-drill' || screen === 'android-topic-drill') {
+    const isAndroidTopicDrill = screen === 'android-topic-drill';
+    const drillMode: DrillSetupMode = isAndroidTopicDrill ? 'android-topic-drill' : 'kotlin-topic-drill';
+    const drillTitle = isAndroidTopicDrill ? ANDROID_TOPIC_DRILL_TITLE : KOTLIN_TOPIC_DRILL_TITLE;
+    const drillTopics = isAndroidTopicDrill ? ANDROID_TOPIC_DRILL_TOPICS : KOTLIN_TOPIC_DRILL_TOPICS;
+    const drillMappings = isAndroidTopicDrill ? androidTopicDrillMappings : kotlinTopicDrillMappings;
+    const allTopicIds = drillTopics.map(({ id }) => id);
+    const selectedTopicIds = isAndroidTopicDrill ? androidTopicDrillTopicIds : kotlinTopicDrillTopicIds;
+    const setSelectedTopicIds = isAndroidTopicDrill ? setAndroidTopicDrillTopicIds : setKotlinTopicDrillTopicIds;
+    const roundSize = isAndroidTopicDrill ? androidTopicDrillRoundSize : kotlinTopicDrillRoundSize;
+    const setRoundSize = isAndroidTopicDrill ? setAndroidTopicDrillRoundSize : setKotlinTopicDrillRoundSize;
+    const useAlgorithm = isAndroidTopicDrill ? androidTopicDrillUseAlgorithm : kotlinTopicDrillUseAlgorithm;
+    const setUseAlgorithm = isAndroidTopicDrill ? setAndroidTopicDrillUseAlgorithm : setKotlinTopicDrillUseAlgorithm;
+    const mistakesOnly = isAndroidTopicDrill ? androidTopicDrillMistakesOnly : kotlinTopicDrillMistakesOnly;
+    const setMistakesOnly = isAndroidTopicDrill ? setAndroidTopicDrillMistakesOnly : setKotlinTopicDrillMistakesOnly;
+    const timeLimitSeconds = isAndroidTopicDrill ? androidTopicDrillTimeLimitSeconds : kotlinTopicDrillTimeLimitSeconds;
+    const setTimeLimitSeconds = isAndroidTopicDrill ? setAndroidTopicDrillTimeLimitSeconds : setKotlinTopicDrillTimeLimitSeconds;
+    const timerEnabled = isAndroidTopicDrill ? androidTopicDrillTimerEnabled : kotlinTopicDrillTimerEnabled;
+    const setTimerEnabled = isAndroidTopicDrill ? setAndroidTopicDrillTimerEnabled : setKotlinTopicDrillTimerEnabled;
+    const availablePrompts = isAndroidTopicDrill ? availableAndroidTopicDrillPrompts : availableKotlinTopicDrillPrompts;
+    const allTopicsSelected = allTopicIds.every((id) => selectedTopicIds.includes(id));
+    const startSession = isAndroidTopicDrill ? beginAndroidTopicDrillSession : beginKotlinTopicDrillSession;
+    const setMode = isAndroidTopicDrill ? updateAndroidTopicDrillMode : updateKotlinTopicDrillMode;
+    const hasCurrentSession = isAndroidTopicDrill
+      ? session?.mode === 'android-topic-drill'
+      : session?.mode === 'topic-drill';
+    return (
+      <section className="mobile-interview mobile-interview-setup mobile-syntax-setup">
+        <header className="mobile-interview-top mobile-interview-page-heading">
+          <button className="mobile-interview-back" type="button" onClick={() => setMode(false)} aria-label="Return to Mobile Interview home">‹</button>
+          <div><span className="mobile-interview-kicker">New {isAndroidTopicDrill ? 'Android' : 'Kotlin'} multiple-choice practice</span><h2>{drillTitle}</h2></div>
+        </header>
+        {hasCurrentSession && session && session.status !== 'finished' && (
+          <section className="mobile-interview-resume-card">
+            <div><span className="mobile-interview-kicker">{session.status === 'paused' ? `${drillTitle} paused` : `${drillTitle} in progress`}</span>
+              <p>Question {session.activeIndex + 1} of {session.prompts.length}</p></div>
+            <button type="button" className="primary-button" onClick={() => {
+              if (session.status === 'paused') setSession(resumeMobileInterviewSession(session));
+              enterSessionScreen();
+            }}>Continue {drillTitle}</button>
+          </section>
+        )}
+        <div className="mobile-interview-setup-card">
+          <p>Practice new MCQs across the {isAndroidTopicDrill ? 'Android' : 'Kotlin'} source topics. Every question has one correct answer and an explanation for every option. All {drillMappings.length} source questions are mapped.</p>
+          <fieldset className="mobile-syntax-choice-group mobile-syntax-topic-group">
+            <legend>{isAndroidTopicDrill ? 'Android' : 'Kotlin'} topics</legend>
+            <div className="mobile-interview-topic-actions">
+              <button type="button" className="mobile-interview-text-button" onClick={() => setSelectedTopicIds(allTopicIds)}>Select all</button>
+              <button type="button" className="mobile-interview-text-button" onClick={() => setSelectedTopicIds([])}>Clear selection</button>
+            </div>
+            {drillTopics.map((topic) => {
+              const count = drillMappings.filter((mapping) => mapping.topicId === topic.id).length;
+              return (
+                <label key={topic.id} className="mobile-syntax-topic-option">
+                  <input
+                    type="checkbox"
+                    checked={selectedTopicIds.includes(topic.id)}
+                    onChange={(event) => setSelectedTopicIds((current) => event.target.checked
+                      ? [...new Set([...current, topic.id])]
+                      : current.filter((id) => id !== topic.id))}
+                  />
+                  <span>{topic.title}</span><small>{count} {count === 1 ? 'question' : 'questions'}</small>
+                </label>
+              );
+            })}
+          </fieldset>
+          <fieldset className="mobile-syntax-choice-group">
+            <legend>Questions</legend>
+            {([
+              ['10', '10'],
+              ['20', '20'],
+              ['all', 'All'],
+            ] as const).map(([count, label]) => (
+              <LongPressDefaultOption
+                key={count}
+                className={roundSize === count ? 'selected' : ''}
+                title={`Long-press to make this question count the ${drillTitle} default`}
+                onMakeDefault={() => setDrillSetupDefault(drillMode, { questionCount: count })}
+              >
+                <input
+                  type="radio"
+                  name={`${isAndroidTopicDrill ? 'android' : 'kotlin'}-topic-drill-round-size`}
+                  checked={roundSize === count}
+                  onChange={() => setRoundSize(count)}
+                />
+                <span>{label}</span>
+              </LongPressDefaultOption>
+            ))}
+          </fieldset>
+          <p className="mobile-syntax-timer-note" role="status" aria-live="polite">
+            {drillDefaultNotice || `Long-press a question count or timer choice to make it the default for ${drillTitle}.`}
+          </p>
+          <label className="mobile-interview-random-toggle">
+            <input
+              type="checkbox"
+              checked={useAlgorithm}
+              onChange={(event) => setUseAlgorithm(event.target.checked)}
+            />
+            <span><strong>Use selection algorithm (recommended)</strong><small>Prioritizes due, weak, unseen, and important questions while spacing out recent repeats. Turn it off to use topic order.</small></span>
+          </label>
+          <fieldset className="mobile-syntax-choice-group">
+            <legend>Timer</legend>
+            <LongPressDefaultOption
+              className={!timerEnabled ? 'selected' : ''}
+              title={`Long-press to make Untimed the ${drillTitle} default`}
+              onMakeDefault={() => setDrillSetupDefault(drillMode, { timerEnabled: false })}
+            >
+              <input
+                type="radio"
+                name={`${isAndroidTopicDrill ? 'android' : 'kotlin'}-topic-drill-timer`}
+                checked={!timerEnabled}
+                onChange={() => setTimerEnabled(false)}
+              />
+              <span>Untimed</span>
+            </LongPressDefaultOption>
+            {([30, 60, 120] as const).map((seconds) => (
+              <LongPressDefaultOption
+                key={seconds}
+                className={timerEnabled && timeLimitSeconds === seconds ? 'selected' : ''}
+                title={`Long-press to make ${seconds} seconds the ${drillTitle} default`}
+                onMakeDefault={() => setDrillSetupDefault(drillMode, { timerEnabled: true, timerSeconds: seconds })}
+              >
+                <input
+                  type="radio"
+                  name={`${isAndroidTopicDrill ? 'android' : 'kotlin'}-topic-drill-timer`}
+                  checked={timerEnabled && timeLimitSeconds === seconds}
+                  onChange={() => {
+                    setTimeLimitSeconds(seconds);
+                    setTimerEnabled(true);
+                  }}
+                />
+                <span>{seconds} sec</span>
+              </LongPressDefaultOption>
+            ))}
+          </fieldset>
+          <p className="mobile-syntax-timer-note">Every {drillTitle} MCQ uses the selected timer. All {drillMappings.length} questions remain mapped; topic and mistake filters only affect round eligibility.</p>
+          <label className="mobile-interview-random-toggle">
+            <input
+              type="checkbox"
+              checked={mistakesOnly}
+              onChange={(event) => setMistakesOnly(event.target.checked)}
+            />
+            <span><strong>Mistakes only</strong><small>Practice {isAndroidTopicDrill ? 'Android' : 'Kotlin'} Topic Drill questions you have previously answered incorrectly or skipped.</small></span>
+          </label>
+          <div className="mobile-interview-available" aria-live="polite">
+            <strong>{availablePrompts.length}</strong>
+            <span>eligible MCQs · {allTopicsSelected ? `all ${isAndroidTopicDrill ? 'Android' : 'Kotlin'} topics` : 'selected topics'} · {roundSize === 'all' ? 'all eligible questions' : `up to ${roundSize}`}</span>
+          </div>
+          {storageError && <p className="mobile-interview-storage-error" role="alert">{storageError}</p>}
+          <button
+            className="primary-button mobile-interview-primary"
+            type="button"
+            onClick={startSession}
+            disabled={availablePrompts.length === 0}
+          >
+            Start {drillTitle}
+          </button>
+          {availablePrompts.length === 0 && <p className="mobile-interview-empty">{mistakesOnly
+            ? 'No questions match Mistakes only yet. Turn off the filter or answer questions in a regular drill first.'
+            : 'Select at least one topic to start.'}</p>}
+        </div>
+      </section>
+    );
+  }
+
   if (screen === 'home') {
     return (
       <section className="mobile-interview mobile-interview-landing">
         {session && session.status !== 'finished' && (
           <section className="mobile-interview-resume-card">
-            <div><span className="mobile-interview-kicker">{session.mode === 'revision' ? session.status === 'paused' ? 'Revision paused' : 'Revision in progress' : session.mode === 'syntax' ? session.status === 'paused' ? 'Syntax Drill paused' : 'Syntax Drill in progress' : session.status === 'paused' ? 'Interview paused' : 'Interview in progress'}</span><h3>{session.title ?? `${trackLabel(session.track)} interview`}</h3>
+            <div><span className="mobile-interview-kicker">{session.mode === 'learn'
+              ? session.status === 'paused' ? 'Learn quiz paused' : 'Learn quiz in progress'
+              : `${getMobileInterviewFlowName(session.mode)} ${session.status === 'paused' ? 'paused' : 'in progress'}`}</span><h3>{session.title ?? `${trackLabel(session.track)} interview`}</h3>
               <p>Section {getSessionSections(session).indexOf(session.prompts[session.activeIndex].sectionId) + 1} of {getSessionSections(session).length} · Question {session.activeIndex + 1} of {session.prompts.length}</p>
             </div>
             <div className="mobile-interview-resume-actions">
@@ -1830,8 +2649,8 @@ export default function MobileInterview() {
                   setSession(resumeMobileInterviewSession(session));
                 }
                 enterSessionScreen();
-              }}>{session.mode === 'learn' ? 'Continue Learn quiz' : session.mode === 'revision' ? 'Continue Smart Revision' : session.mode === 'syntax' ? 'Continue Syntax Drill' : 'Continue last interview'}</button>
-              <button type="button" className="mobile-interview-abort" onClick={abortSession}>{session.mode === 'revision' ? 'Abort revision' : session.mode === 'syntax' ? 'Abort Syntax Drill' : 'Abort interview'}</button>
+              }}>{session.mode === 'learn' ? 'Continue Learn quiz' : session.mode === 'revision' ? 'Continue Smart Revision' : session.mode === 'interview' || !session.mode ? 'Continue last interview' : `Continue ${getMobileInterviewFlowName(session.mode)}`}</button>
+              <button type="button" className="mobile-interview-abort" onClick={abortSession}>Abort {getMobileInterviewFlowName(session.mode)}</button>
             </div>
           </section>
         )}
@@ -1851,6 +2670,14 @@ export default function MobileInterview() {
             <span className="mobile-interview-home-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" /></svg></span>
             <strong>Syntax Drill</strong>
           </button>
+          <button type="button" className="mobile-interview-home-action" onClick={() => updateKotlinTopicDrillMode(true)}>
+            <span className="mobile-interview-home-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H20v17H7.5A2.5 2.5 0 0 0 5 21.5z" /><path d="M5 4.5v13A2.5 2.5 0 0 1 7.5 15H20M9 6h7M9 9h5" /></svg></span>
+            <strong>Kotlin Topic Drill<small>{kotlinTopicDrillMappings.length}</small></strong>
+          </button>
+          <button type="button" className="mobile-interview-home-action" onClick={() => updateAndroidTopicDrillMode(true)}>
+            <span className="mobile-interview-home-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H20v17H7.5A2.5 2.5 0 0 0 5 21.5z" /><path d="M5 4.5v13A2.5 2.5 0 0 1 7.5 15H20M9 6h7M9 9h5" /></svg></span>
+            <strong>Android Topic Drill<small>{androidTopicDrillMappings.length}</small></strong>
+          </button>
           <button type="button" className="mobile-interview-home-action" onClick={() => navigateToScreen('practice')}>
             <span className="mobile-interview-home-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></span><strong>New interview</strong>
           </button>
@@ -1866,6 +2693,7 @@ export default function MobileInterview() {
           {renderCalendar()}
         </section>
         {storageError && <p className="mobile-interview-storage-error" role="alert">{storageError}</p>}
+        {renderSessionActionDialog()}
       </section>
     );
   }
@@ -1900,19 +2728,19 @@ export default function MobileInterview() {
           <div><h2>History</h2></div>
         </header>
         <div className="mobile-interview-stats">
-          <div><strong>{history.length}</strong><span>completed interviews</span></div>
+          <div><strong>{allHistory.length}</strong><span>attempts</span></div>
           <div><strong>{completedQuestionCount}</strong><span>answered questions</span></div>
           <div><strong>{revealedAnswerCount}</strong><span>references viewed</span></div>
           <div><strong>{skippedQuestionCount}</strong><span>questions skipped</span></div>
         </div>
         <HistoryModeFilter value={historyFilter} onChange={setHistoryFilter} />
         {visibleHistory.length === 0
-          ? <p className="mobile-interview-empty">Completed interviews will appear here.</p>
+          ? <p className="mobile-interview-empty">No attempts in this view yet.</p>
           : <ol className="mobile-interview-history-list">{visibleHistory.map((entry) => {
             const answered = entry.prompts.filter((prompt) => prompt.answered).length;
             const skipped = entry.prompts.filter((prompt) => prompt.skipped).length;
             return <li key={entry.id}><details>
-              <summary><span><strong>{entry.mode === 'learn' ? `Learn · ${getLearnStageLabel(entry.stageId)}` : entry.mode === 'revision' ? `Revision · ${entry.title ?? 'Smart Revision'}` : entry.mode === 'syntax' ? entry.title ?? 'Syntax Drill' : entry.title ?? `${trackLabel(entry.track)} interview`}</strong><small>{formatAppDateTime(new Date(entry.finishedAt ?? entry.startedAt))} · {entry.prompts.length} questions</small></span><b>{answered} answered · {skipped} skipped</b></summary>
+              <summary><span><strong>{getMobileInterviewHistoryTitle(entry)}{entry.terminationReason === 'aborted' ? ' · Aborted' : ''}</strong><small>{formatAppDateTime(new Date(entry.finishedAt ?? entry.startedAt))} · {entry.prompts.length} questions</small></span><b>{answered} answered · {skipped} skipped</b></summary>
               <ol>{entry.prompts.map((prompt) => <li key={prompt.id}><strong>{prompt.text.split('\n')[0]}</strong>
                 <span>{prompt.answerResult === 'correct' ? 'Correct' : prompt.answerResult === 'incorrect' ? 'Review' : prompt.timeExpired ? 'Timed out' : prompt.skipped ? 'Skipped' : prompt.answered ? 'Submitted' : 'Not answered'}</span>
                 {getSubmittedPromptAnswer(prompt) && <p>Your answer: {getSubmittedPromptAnswer(prompt)}</p>}</li>)}</ol>
@@ -1932,21 +2760,21 @@ export default function MobileInterview() {
           <button type="button" className="mobile-interview-back" aria-label="Close history" onClick={() => setShowHistory(false)}>×</button>
         </header>
         <div className="mobile-interview-stats">
-          <div><strong>{allHistory.length}</strong><span>interviews</span></div>
+          <div><strong>{allHistory.length}</strong><span>attempts</span></div>
           <div><strong>{completedQuestionCount}</strong><span>answered</span></div>
           <div><strong>{revealedAnswerCount}</strong><span>references viewed</span></div>
           <div><strong>{skippedQuestionCount}</strong><span>questions skipped</span></div>
         </div>
         <HistoryModeFilter value={historyFilter} onChange={setHistoryFilter} />
         {visibleHistory.length === 0
-          ? <p className="mobile-interview-empty">Completed interviews will appear here.</p>
+          ? <p className="mobile-interview-empty">No attempts in this view yet.</p>
           : <ol className="mobile-interview-history-list">{visibleHistory.map((entry) => {
             const answered = entry.prompts.filter((prompt) => prompt.answered).length;
             const skipped = entry.prompts.filter((prompt) => prompt.skipped).length;
             return (
               <li key={entry.id}>
                 <details>
-                  <summary><span><strong>{entry.mode === 'learn' ? `Learn · ${getLearnStageLabel(entry.stageId)}` : entry.mode === 'revision' ? `Revision · ${entry.title ?? 'Smart Revision'}` : entry.mode === 'syntax' ? entry.title ?? 'Syntax Drill' : entry.title ?? `${trackLabel(entry.track)} interview`}</strong><small>{entry.status !== 'finished' ? 'In progress · ' : ''}{formatAppDateTime(new Date(entry.finishedAt ?? entry.startedAt))} · {entry.prompts.length} questions</small></span><b>{answered} answered · {skipped} skipped</b></summary>
+                  <summary><span><strong>{getMobileInterviewHistoryTitle(entry)}{entry.terminationReason === 'aborted' ? ' · Aborted' : ''}</strong><small>{entry.terminationReason === 'aborted' ? 'Aborted · ' : entry.status !== 'finished' ? 'In progress · ' : ''}{formatAppDateTime(new Date(entry.finishedAt ?? entry.startedAt))} · {entry.prompts.length} questions</small></span><b>{answered} answered · {skipped} skipped</b></summary>
                   <ol>{entry.prompts.map((prompt) => (
                     <li key={prompt.id}>
                       <strong>{prompt.text.split('\n')[0]}</strong>
@@ -2009,15 +2837,15 @@ export default function MobileInterview() {
     return (
       <section className={`mobile-interview mobile-interview-recap${session.mode === 'learn' ? ' mobile-interview-learn-recap' : ''}`}>
         <header className="mobile-interview-top">
-          <button className="mobile-interview-back mobile-interview-recap-back" type="button" onClick={returnToHome} aria-label={session.mode === 'learn' ? 'Back to Learn stages' : session.mode === 'revision' ? 'Back to Smart Revision' : 'Return to Mobile Interview home'}>
+          <button className="mobile-interview-back mobile-interview-recap-back" type="button" onClick={returnToHome} aria-label={session.mode === 'learn' ? 'Back to Learn stages' : session.mode === 'revision' ? 'Back to Smart Revision' : isTopicDrillMode(session.mode) ? `Back to ${getTopicDrillTitle(session.mode)}` : 'Return to Mobile Interview home'}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7 7-7-7 7-7" /></svg>
           </button>
-          <div><span className="mobile-interview-kicker">{session.mode === 'learn' ? 'Learn quiz complete' : session.mode === 'revision' ? 'Revision complete' : session.mode === 'syntax' ? 'Syntax Drill complete' : 'Interview complete'}</span><h2>{session.mode === 'learn' ? 'Quiz recap' : session.mode === 'revision' ? 'Revision recap' : session.mode === 'syntax' ? 'Syntax Drill recap' : session.title ?? `${trackLabel(session.track)} interview`}</h2></div>
+          <div><span className="mobile-interview-kicker">{session.mode === 'learn' ? 'Learn quiz complete' : session.mode === 'revision' ? 'Revision complete' : session.mode === 'syntax' ? 'Syntax Drill complete' : isTopicDrillMode(session.mode) ? `${getTopicDrillTitle(session.mode)} complete` : 'Interview complete'}</span><h2>{session.mode === 'learn' ? 'Quiz recap' : session.mode === 'revision' ? 'Revision recap' : session.mode === 'syntax' ? 'Syntax Drill recap' : isTopicDrillMode(session.mode) ? `${getTopicDrillTitle(session.mode)} recap` : session.title ?? `${trackLabel(session.track)} interview`}</h2></div>
           {session.mode !== 'learn' && <button className="mobile-interview-text-button" type="button" onClick={() => setShowHistory(true)}>History</button>}
         </header>
         <section className="mobile-interview-recap-card">
           <p className="mobile-interview-kicker">{session.finishedAt ? formatAppDateTime(new Date(session.finishedAt)) : 'Completed'}</p>
-          <h3>{session.mode === 'learn' ? `${getLearnStageLabel(session.stageId)} recap` : session.mode === 'revision' ? 'Revision recap' : session.mode === 'syntax' ? 'Syntax Drill recap' : 'Interview recap'}</h3>
+          <h3>{session.mode === 'learn' ? `${getLearnStageLabel(session.stageId)} recap` : session.mode === 'revision' ? 'Revision recap' : session.mode === 'syntax' ? 'Syntax Drill recap' : isTopicDrillMode(session.mode) ? `${getTopicDrillTitle(session.mode)} recap` : 'Interview recap'}</h3>
           <div className="mobile-interview-stats">
             <div><strong>{session.mode === 'learn' ? 1 : getSessionSections(session).length}</strong><span>{session.mode === 'learn' ? 'stage' : 'sections'}</span></div>
             <div><strong>{learnAnsweredCount}</strong><span>answered</span></div>
@@ -2042,7 +2870,7 @@ export default function MobileInterview() {
           <span>{nextLearnStage ? `Continue to Stage ${nextLearnStage.ordinal}` : 'Back to stages'}</span><b aria-hidden="true">→</b>
         </button>}
         <div className="mobile-interview-recap-heading">
-          <div><span className="mobile-interview-kicker">Review</span><h3>{importantOnly ? 'Important questions' : session.mode === 'learn' ? 'Quiz questions' : session.mode === 'revision' ? 'Revision questions' : 'Interview questions'}</h3></div>
+          <div><span className="mobile-interview-kicker">Review</span><h3>{importantOnly ? 'Important questions' : session.mode === 'learn' ? 'Quiz questions' : session.mode === 'revision' ? 'Revision questions' : isTopicDrillMode(session.mode) ? `${getTopicDrillTitle(session.mode)} questions` : 'Interview questions'}</h3></div>
           {importantCount > 0 && (
             <button type="button" className="mobile-interview-text-button" onClick={() => setImportantOnly((value) => !value)}>
               {importantOnly ? 'Show all' : 'Important only'}
@@ -2070,14 +2898,36 @@ export default function MobileInterview() {
               {session.mode === 'learn' && (prompt.answerResult === 'incorrect' || prompt.skipped || isBlankLearnAnswer(prompt))
                 && <div className="mobile-interview-recap-reference"><strong>Reference answer</strong><p>{getReferenceAnswer(prompt)}</p></div>}
               {session.mode === 'syntax' && <details className="mobile-syntax-recap-answer"><summary>Show reference answer</summary><pre>{getReferenceAnswer(prompt)}</pre></details>}
+              {isTopicDrillMode(session.mode) && prompt.kind === 'mcq' && prompt.options && (
+                <details className="mobile-syntax-recap-answer">
+                  <summary>Show answer and option explanations</summary>
+                  <ul className="mobile-syntax-option-review">
+                    {prompt.options.map((option) => {
+                      const isCorrect = option.id === prompt.correctOptionId;
+                      const wasSelected = option.id === prompt.selectedOptionId;
+                      return (
+                        <li key={option.id} className={`${isCorrect ? 'is-correct' : 'is-incorrect'}${wasSelected ? ' was-selected' : ''}`}>
+                          <span className="mobile-syntax-option-mark" aria-label={isCorrect ? 'Correct answer' : 'Incorrect option'}>
+                            {isCorrect ? '✓' : '×'}
+                          </span>
+                          <div>
+                            <span>{option.text}</span>
+                            {option.explanation && <p>{option.explanation}</p>}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </details>
+              )}
               {prompt.referenceRevealed && <small>Reference answer viewed.</small>}
             </li>
           ))}
           {prompts.length === 0 && <li className="mobile-interview-empty">No questions were marked important.</li>}
         </ol>
         {session.mode !== 'learn' && <div className="mobile-interview-recap-actions">
-          <button className="primary-button mobile-interview-primary" type="button" onClick={discardSession}>{session.mode === 'revision' ? 'Start another revision' : session.mode === 'syntax' ? 'Start another Syntax Drill' : 'Start another interview'}</button>
-          <button className="secondary-button" type="button" onClick={returnToHome}>{session.mode === 'revision' ? 'Smart Revision' : session.mode === 'syntax' ? 'Syntax Drill' : 'Mobile Interview home'}</button>
+          <button className="primary-button mobile-interview-primary" type="button" onClick={discardSession}>{session.mode === 'revision' ? 'Start another revision' : session.mode === 'syntax' ? 'Start another Syntax Drill' : isTopicDrillMode(session.mode) ? `Start another ${getTopicDrillTitle(session.mode)}` : 'Start another interview'}</button>
+          <button className="secondary-button" type="button" onClick={returnToHome}>{session.mode === 'revision' ? 'Smart Revision' : session.mode === 'syntax' ? 'Syntax Drill' : isTopicDrillMode(session.mode) ? getTopicDrillTitle(session.mode) : 'Mobile Interview home'}</button>
         </div>}
         {session.mode !== 'learn' && renderHistoryDialog()}
       </section>
@@ -2085,7 +2935,7 @@ export default function MobileInterview() {
   }
 
   if (session && currentPrompt && screen === 'session') {
-    const flowName = session.mode === 'revision' ? 'revision' : session.mode === 'syntax' ? 'Syntax Drill' : 'interview';
+    const flowName = getMobileInterviewFlowName(session.mode);
     const sectionIds = getSessionSections(session);
     const currentSectionIndex = sectionIds.indexOf(currentPrompt.sectionId);
     const bankQuestion = questionBank.find((question) => question.id === currentPrompt.id);
@@ -2105,10 +2955,26 @@ export default function MobileInterview() {
           sectionTitle: `${bankQuestion.codingQuestion.language === 'kotlin' ? 'Kotlin' : 'Java'} Coding`,
         }
       : currentPrompt;
+    const stickyDrillTimer = session.mode === 'syntax' || isTopicDrillMode(session.mode);
+    const questionTimer = session.untimed ? null : (() => {
+      const remainingSeconds = getMobileInterviewRemainingSeconds(session, clockNow);
+      const timePercent = Math.max(0, Math.min(100, remainingSeconds / currentPrompt.timeLimitSeconds * 100));
+      return (
+        <div className={`mobile-interview-question-timer${stickyDrillTimer ? ' is-sticky' : ''}${remainingSeconds <= 10 ? ' is-low' : ''}`} aria-label="Time remaining">
+          <div>
+            {stickyDrillTimer && <span>Time remaining</span>}
+            <strong>{formatTimer(remainingSeconds)}</strong>
+          </div>
+          <div className="mobile-interview-question-timer-track" role="progressbar" aria-label="Question time remaining" aria-valuenow={remainingSeconds} aria-valuemin={0} aria-valuemax={currentPrompt.timeLimitSeconds}>
+            <span style={{ width: `${timePercent}%` }} />
+          </div>
+        </div>
+      );
+    })();
     return (
       <section className={`mobile-interview mobile-interview-active${session.mode === 'syntax' ? ' mobile-interview-syntax-active' : ''}${codingActive ? ' mobile-interview-coding-active' : ''}${codingActive && codingKeyboardOpen ? ' coding-keyboard-open' : ''}`}>
         <header className="mobile-interview-top">
-          <button className="mobile-interview-back mobile-interview-recap-back" type="button" onClick={exitSession} aria-label={`Pause and return to ${session.mode === 'revision' ? 'Smart Revision' : session.mode === 'syntax' ? 'Syntax Drill' : 'Mobile Interview home'}`}>
+          <button className="mobile-interview-back mobile-interview-recap-back" type="button" onClick={exitSession} aria-label={`Pause and return to ${session.mode === 'revision' ? 'Smart Revision' : isTopicDrillMode(session.mode) ? getTopicDrillTitle(session.mode) : session.mode === 'syntax' ? 'Syntax Drill' : 'Mobile Interview home'}`}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7 7-7-7 7-7" /></svg>
           </button>
           <div><span className="mobile-interview-kicker">{session.title ?? `${trackLabel(session.track)} interview`}</span><h2>{currentPrompt.sectionTitle}</h2></div>
@@ -2135,7 +3001,7 @@ export default function MobileInterview() {
         <div
           className="mobile-interview-round-progress"
           role="progressbar"
-          aria-label={session.mode === 'revision' ? 'Revision progress' : session.mode === 'syntax' ? 'Syntax Drill progress' : 'Interview round progress'}
+          aria-label={session.mode === 'revision' ? 'Revision progress' : session.mode === 'syntax' ? 'Syntax Drill progress' : isTopicDrillMode(session.mode) ? `${getTopicDrillTitle(session.mode)} progress` : 'Interview round progress'}
           aria-valuenow={session.activeIndex + 1}
           aria-valuemin={0}
           aria-valuemax={session.prompts.length}
@@ -2154,7 +3020,7 @@ export default function MobileInterview() {
             <span>Correct <strong>{questionStats[currentPrompt.id]?.correct ?? 0}</strong></span>
             <span>Wrong <strong>{questionStats[currentPrompt.id]?.wrong ?? 0}</strong></span>
             <span>Skipped <strong>{questionStats[currentPrompt.id]?.skipped ?? 0}</strong></span>
-            {session.mode === 'syntax' && (
+            {(session.mode === 'syntax' || isTopicDrillMode(session.mode)) && (
               <span className="mobile-syntax-importance-rating">
                 Importance
                 <span role="group" aria-label="Rate question importance">
@@ -2180,21 +3046,17 @@ export default function MobileInterview() {
           </div>
           <button type="button" className="mobile-interview-text-button" onClick={clearQuestionStats}>Clear stats</button>
         </aside>
-        {!session.untimed && (() => {
-          const remainingSeconds = getMobileInterviewRemainingSeconds(session, clockNow);
-          const timePercent = Math.max(0, Math.min(100, remainingSeconds / currentPrompt.timeLimitSeconds * 100));
-          return (
-            <div className={`mobile-interview-question-timer${remainingSeconds <= 10 ? ' is-low' : ''}`} aria-label="Time remaining">
-              <div><strong>{formatTimer(remainingSeconds)}</strong></div>
-              <div className="mobile-interview-question-timer-track" role="progressbar" aria-label="Question time remaining" aria-valuenow={remainingSeconds} aria-valuemin={0} aria-valuemax={currentPrompt.timeLimitSeconds}>
-                <span style={{ width: `${timePercent}%` }} />
-              </div>
-            </div>
-          );
-        })()}
+        {!stickyDrillTimer && questionTimer}
         {session.status === 'paused' && (
           <div className="mobile-interview-paused" role="status">
-            {currentPrompt.timeExpired && codingActive ? (
+            {currentPrompt.timeExpired && stickyDrillTimer ? (
+              <>
+                <strong>Time is up</strong>
+                <button className="primary-button" type="button" onClick={revealDrillAnswer}>
+                  View answer
+                </button>
+              </>
+            ) : currentPrompt.timeExpired && codingActive ? (
               <>
                 <strong>
                   Time is up
@@ -2235,7 +3097,11 @@ export default function MobileInterview() {
           </CodingInterviewErrorBoundary>
         ) : (
           <article className="mobile-interview-prompt">
-            {session.mode === 'syntax' && <p className="mobile-syntax-question-id">Question ID · <code>{currentPrompt.id}</code></p>}
+            {(session.mode === 'syntax' || isTopicDrillMode(session.mode)) && (
+              <p className="mobile-syntax-question-id">{isTopicDrillMode(session.mode)
+                ? `Source ID · ${kotlinTopicDrillMappingsByDrillId.get(currentPrompt.id)?.sourceDisplayId ?? androidTopicDrillMappingsByDrillId.get(currentPrompt.id)?.sourceDisplayId ?? '—'} · Drill ID`
+                : 'Question ID'} · <code>{currentPrompt.id}</code></p>
+            )}
             {currentPrompt.priority === 'high' && <div className="mobile-interview-prompt-meta"><strong>High priority</strong></div>}
             <h3
               onPointerDown={(event) => startQuestionLongPress(event, currentPromptText)}
@@ -2297,8 +3163,8 @@ export default function MobileInterview() {
               >
                 Submit
               </button>
-              {session.mode === 'syntax' && (
-                <button className="secondary-button" type="button" onClick={revealSyntaxAnswer} disabled={session.status === 'paused'}>
+              {(session.mode === 'syntax' || isTopicDrillMode(session.mode)) && (
+                <button className="secondary-button" type="button" onClick={revealDrillAnswer} disabled={session.status !== 'running' && !currentPrompt.timeExpired}>
                   Show answer
                 </button>
               )}
@@ -2306,7 +3172,8 @@ export default function MobileInterview() {
           </article>
         )}
         <footer className="mobile-interview-controls">
-          <div className={`mobile-interview-control-row${codingActive && session.status === 'paused' ? ' is-coding-paused' : ''}`} role="group" aria-label={session.mode === 'revision' ? 'Revision controls' : session.mode === 'syntax' ? 'Syntax Drill controls' : 'Interview controls'}>
+          {stickyDrillTimer && questionTimer}
+          <div className={`mobile-interview-control-row${codingActive && session.status === 'paused' ? ' is-coding-paused' : ''}`} role="group" aria-label={session.mode === 'revision' ? 'Revision controls' : session.mode === 'syntax' ? 'Syntax Drill controls' : isTopicDrillMode(session.mode) ? `${getTopicDrillTitle(session.mode)} controls` : 'Interview controls'}>
             <button className="secondary-button" type="button" aria-label="Previous question" title="Previous question" disabled={session.activeIndex === 0 || session.status === 'paused'} onClick={() => moveTo(session.activeIndex - 1)}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7" /></svg>
             </button>
@@ -2330,14 +3197,17 @@ export default function MobileInterview() {
             <section className="mobile-interview-feedback-card">
               <div className="mobile-interview-feedback-content">
               <span className="mobile-interview-feedback-icon" aria-hidden="true">{feedback.result === 'correct' ? '✓' : feedback.result === 'incorrect' ? '↻' : feedback.result === 'skipped' ? '↷' : '✓'}</span>
-              <p className="mobile-interview-kicker">{feedback.result === 'skipped' ? 'Skipped · no answer entered' : feedback.result === 'submitted' && session.mode === 'syntax' && currentPrompt.skipped ? 'Answer revealed · marked for review' : feedback.result === 'submitted' ? 'Response saved' : 'Answer checked'}</p>
-              <h2 id="mobile-feedback-title">{feedback.result === 'correct' ? 'Correct!' : feedback.result === 'incorrect' ? 'Keep practicing' : feedback.result === 'skipped' ? 'Question skipped' : session.mode === 'syntax' && currentPrompt.skipped ? 'Answer revealed' : 'Answer submitted'}</h2>
+              <p className="mobile-interview-kicker">{feedback.result === 'skipped' ? 'Skipped · no answer entered' : feedback.result === 'submitted' && (session.mode === 'syntax' || isTopicDrillMode(session.mode)) && currentPrompt.skipped ? 'Answer revealed · marked for review' : feedback.result === 'submitted' ? 'Response saved' : 'Answer checked'}</p>
+              <h2 id="mobile-feedback-title">{feedback.result === 'correct' ? 'Correct!' : feedback.result === 'incorrect' ? 'Keep practicing' : feedback.result === 'skipped' ? 'Question skipped' : (session.mode === 'syntax' || isTopicDrillMode(session.mode)) && currentPrompt.skipped ? 'Answer revealed' : 'Answer submitted'}</h2>
               {(currentBankQuestion?.explanation ?? currentPrompt.explanation) && <p>{currentBankQuestion?.explanation ?? currentPrompt.explanation}</p>}
               {feedback.reveal && (
                 <div className="mobile-interview-feedback-source">
                   <section className="mobile-interview-feedback-question">
                     <h3>Question</h3>
-                    <p>{sourceQuestion?.prompt ?? currentPromptText}</p>
+                    <p>{currentPromptText}</p>
+                    {currentPrompt.starterCode && (
+                      <pre className="mobile-interview-code"><code>{currentPrompt.starterCode}</code></pre>
+                    )}
                   </section>
                   <section className="mobile-interview-feedback-reference">
                     <h3>Answer</h3>
@@ -2462,18 +3332,42 @@ export default function MobileInterview() {
                               </a>
                         )}
                       </div>
-                    ) : sourceQuestion
-                      ? <QuestionAnswer question={sourceQuestion} />
-                      : <pre className="mobile-interview-feedback-answer">{getReferenceAnswer(currentPrompt)}</pre>}
+                    ) : isTopicDrillMode(session.mode) && currentPrompt.kind === 'mcq' ? (
+                      <div className="mobile-syntax-answer-card">
+                        <div className={`mobile-syntax-answer-status ${feedback.result === 'correct' ? 'is-correct' : feedback.result === 'incorrect' ? 'is-not-yet' : ''}`}>
+                          {feedback.result === 'correct' ? 'Correct answer' : feedback.result === 'incorrect' ? 'Review the correct choice' : 'Answer and explanations'}
+                        </div>
+                        <div>
+                          <small>Choices and explanations</small>
+                          <ul className="mobile-syntax-option-review">
+                            {(currentPrompt.options ?? []).map((option) => {
+                              const isCorrect = option.id === currentPrompt.correctOptionId;
+                              const wasSelected = option.id === currentPrompt.selectedOptionId;
+                              return (
+                                <li
+                                  key={option.id}
+                                  className={`${isCorrect ? 'is-correct' : 'is-incorrect'}${wasSelected ? ' was-selected' : ''}`}
+                                >
+                                  <span className="mobile-syntax-option-mark" aria-label={isCorrect ? 'Correct answer' : 'Incorrect option'}>
+                                    {isCorrect ? '✓' : '×'}
+                                  </span>
+                                  <div>
+                                    <span>{option.text}</span>
+                                    {option.explanation && <p>{option.explanation}</p>}
+                                  </div>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </div>
+                      </div>
+                    ) : <pre className="mobile-interview-feedback-answer">{getReferenceAnswer(currentPrompt)}</pre>}
                   </section>
                 </div>
               )}
               </div>
               <div className="mobile-interview-feedback-actions">
-              <button className="secondary-button" type="button" onClick={() => {
-                if (!feedback.reveal) updatePrompt(feedback.promptId, { referenceRevealed: true });
-                setFeedback((current) => current && ({ ...current, reveal: !current.reveal, answerViewed: true }));
-              }}>
+              <button className="secondary-button" type="button" onClick={toggleFeedbackAnswer}>
                 {feedback.reveal ? 'Hide answer' : 'View answer'}
               </button>
               {(feedback.result !== 'skipped' && (
@@ -2503,6 +3397,7 @@ export default function MobileInterview() {
         )}
         {storageError && <p className="mobile-interview-storage-error" role="alert">{storageError}</p>}
         {renderHistoryDialog()}
+        {renderSessionActionDialog()}
       </section>
     );
   }
@@ -2553,21 +3448,70 @@ export default function MobileInterview() {
   );
 }
 
+function LongPressDefaultOption({
+  className,
+  title,
+  onMakeDefault,
+  children,
+}: {
+  className: string;
+  title: string;
+  onMakeDefault: () => void;
+  children: ReactNode;
+}) {
+  const timer = useRef<number | null>(null);
+  const handled = useRef(false);
+  const pointerType = useRef('');
+  const cancel = () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+  };
+  return <label
+    className={className}
+    title={title}
+    onPointerDown={(event) => {
+      if (event.button !== 0) return;
+      cancel();
+      handled.current = false;
+      pointerType.current = event.pointerType;
+      timer.current = window.setTimeout(() => {
+        handled.current = true;
+        timer.current = null;
+        onMakeDefault();
+      }, 650);
+    }}
+    onPointerUp={cancel}
+    onPointerCancel={cancel}
+    onPointerLeave={cancel}
+    onContextMenu={(event) => {
+      if (pointerType.current !== 'touch' && pointerType.current !== 'pen') return;
+      event.preventDefault();
+      if (!handled.current && timer.current !== null) {
+        cancel();
+        handled.current = true;
+        onMakeDefault();
+      }
+    }}
+  >
+    {children}
+  </label>;
+}
+
 function HistoryModeFilter({
   value,
   onChange,
 }: {
-  value: 'all' | 'interview' | 'learn' | 'revision' | 'syntax';
-  onChange: (value: 'all' | 'interview' | 'learn' | 'revision' | 'syntax') => void;
+  value: 'all' | 'interview' | 'learn' | 'revision' | 'syntax' | 'topic-drill' | 'android-topic-drill';
+  onChange: (value: 'all' | 'interview' | 'learn' | 'revision' | 'syntax' | 'topic-drill' | 'android-topic-drill') => void;
 }) {
   return <div className="mobile-interview-mode-filter" role="group" aria-label="Filter history">
-    {(['all', 'interview', 'learn', 'revision', 'syntax'] as const).map((filter) => <button
+    {(['all', 'interview', 'learn', 'revision', 'syntax', 'topic-drill', 'android-topic-drill'] as const).map((filter) => <button
       type="button"
       key={filter}
       className={value === filter ? 'active' : ''}
       aria-pressed={value === filter}
       onClick={() => onChange(filter)}
-    >{filter === 'all' ? 'All' : filter === 'learn' ? 'Learn' : filter === 'revision' ? 'Revision' : filter === 'syntax' ? 'Syntax' : 'Interview'}</button>)}
+    >{filter === 'all' ? 'All' : filter === 'learn' ? 'Learn' : filter === 'revision' ? 'Revision' : filter === 'syntax' ? 'Syntax' : filter === 'topic-drill' ? 'Kotlin Topic' : filter === 'android-topic-drill' ? 'Android Topic' : 'Interview'}</button>)}
   </div>;
 }
 
@@ -2813,13 +3757,6 @@ function getLocalDateString(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
-}
-
-function getMobileSectionTitle(question: (typeof interviewQuestions)[number]): string {
-  const [sourceCategory, ...sourceSections] = (question.section || question.category).split(' / ');
-  return /^Set\s+\d+\s*:/i.test(sourceCategory)
-    ? [sourceCategory, ...sourceSections].join(' / ')
-    : sourceSections.join(' / ') || 'General';
 }
 
 function getCalendarDays(month: Date): Date[] {

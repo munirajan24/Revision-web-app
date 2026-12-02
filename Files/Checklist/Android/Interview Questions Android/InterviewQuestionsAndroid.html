@@ -24934,6 +24934,51 @@
                 constraints</span><span>&nbsp;on the types that can be used </span><span class="c1">as arguments or
                 return types</span><span>.</span></li>
     </ol>
+    <h3 class="c163 c49"><span>Kotlin - SOLID Principles</span></h3>
+    <ol class="c15 lst-kix_solid-0 start" start="1">
+        <li class="c16"><span>What does SOLID stand for, and what is its overall purpose?</span></li>
+    </ol>
+    <p class="c16"><span>SOLID means Single Responsibility, Open/Closed, Liskov Substitution, Interface Segregation, and Dependency Inversion. These principles help make object-oriented software easier to change, extend, and test while keeping responsibilities and dependencies clear.</span></p>
+    <ol class="c15 lst-kix_solid-0" start="2">
+        <li class="c16"><span>In Kotlin, which design demonstrates the Single Responsibility Principle?</span></li>
+    </ol>
+    <p class="c16"><span>A class or module should have one cohesive responsibility and one primary reason to change. Separate order validation, persistence, and notifications into focused collaborators instead of combining all three in one service.</span></p>
+    <ol class="c15 lst-kix_solid-0" start="3">
+        <li class="c16"><span>How does the Open-Closed Principle guide adding a new payment method?</span></li>
+    </ol>
+    <p class="c16"><span>Keep stable policy closed to repeated modification while allowing behavior to be extended, for example by adding a payment-provider implementation behind an existing abstraction instead of editing provider-specific branches throughout checkout.</span></p>
+    <ol class="c15 lst-kix_solid-0" start="4">
+        <li class="c16"><span>Which Kotlin design makes a rules engine extensible without editing its stable dispatcher?</span></li>
+    </ol>
+    <p class="c16"><span>Define a small PricingRule abstraction and compose implementations through it. The evaluator can work with the abstraction while new rule implementations add behavior without requiring a new branch in the evaluator.</span></p>
+    <ol class="c15 lst-kix_solid-0" start="5">
+        <li class="c16"><span>What does the Liskov Substitution Principle require of a subtype?</span></li>
+    </ol>
+    <p class="c16"><span>A subtype should be usable wherever its base type is expected without breaking client expectations or violating the base contract. It should not strengthen preconditions or weaken promised results.</span></p>
+    <ol class="c15 lst-kix_solid-0" start="6">
+        <li class="c16"><span>A Kotlin subtype throws UnsupportedOperationException from an inherited operation that callers expect to work. Which principle is being violated?</span></li>
+    </ol>
+    <p class="c16"><span>This violates Liskov Substitution: callers relying on the base type's supported operation cannot safely use the subtype in its place.</span></p>
+    <ol class="c15 lst-kix_solid-0" start="7">
+        <li class="c16"><span>What does the Interface Segregation Principle recommend?</span></li>
+    </ol>
+    <p class="c16"><span>Prefer focused, client-specific interfaces so a client does not depend on operations it does not use. Avoid forcing implementers to provide unrelated methods from a broad interface.</span></p>
+    <ol class="c15 lst-kix_solid-0" start="8">
+        <li class="c16"><span>A Kotlin class must implement many unused methods from a large interface. What is the preferred refactoring?</span></li>
+    </ol>
+    <p class="c16"><span>Split the broad contract into small capability interfaces, such as Printer, Scanner, and FaxMachine, so each class implements only the capabilities it supports.</span></p>
+    <ol class="c15 lst-kix_solid-0" start="9">
+        <li class="c16"><span>What does the Dependency Inversion Principle say about high-level and low-level modules?</span></li>
+    </ol>
+    <p class="c16"><span>Both high-level policy and low-level details should depend on abstractions. The high-level policy should not directly depend on a concrete storage, network, or framework detail.</span></p>
+    <ol class="c15 lst-kix_solid-0" start="10">
+        <li class="c16"><span>Which Kotlin constructor design best supports DIP for an order service?</span></li>
+    </ol>
+    <p class="c16"><span>Accept an OrderRepository abstraction in the service constructor, then provide a database-backed implementation from an outer composition layer. The service remains independent of the concrete persistence detail.</span></p>
+    <ol class="c15 lst-kix_solid-0" start="11">
+        <li class="c16"><span>How are Dependency Inversion and dependency injection related?</span></li>
+    </ol>
+    <p class="c16"><span>Dependency Inversion is a design principle about the direction of dependencies. Dependency injection is a technique for supplying collaborators and can help implement that principle; the terms are not synonyms.</span></p>
     <h2 class="c230 c49 c181" id="h.owm1xluo8jfw"><span class="c57 c28 c1">ANDROID</span></h2>
     <h3 class="c163 c49 c303" id="h.5b5e72qzpahk"><span class="c59 c60 c88 c28 c1">Android Basics</span></h3>
     <p class="c16 c49 c10"><span class="c2"></span></p>

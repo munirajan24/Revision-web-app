@@ -1617,6 +1617,20 @@ body[data-theme='light'] .solution-chip.active {
 .catalog-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .catalog-actions button, .catalog-manager .secondary-button, .catalog-manager .danger-button { padding: 0.55rem 0.7rem; font-size: 0.75rem; }
 .text-action { justify-self: start; padding: 4px 0; border: 0; background: transparent; color: var(--primary); font-size: 0.75rem; font-weight: 700; }
+.app-dialog-overlay { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 18px; background: rgb(4 8 18 / 70%); backdrop-filter: blur(6px); }
+.app-dialog { display: grid; width: min(100%, 480px); max-height: min(88dvh, 720px); gap: 16px; overflow: auto; padding: 24px; border: 1px solid var(--border); border-top: 3px solid var(--primary); border-radius: 18px; background: var(--panel); box-shadow: 0 24px 70px rgb(0 0 0 / 36%); }
+.app-dialog.is-destructive { border-top-color: var(--danger); }
+.app-dialog > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.app-dialog > header > div { display: grid; gap: 5px; }
+.app-dialog-close, .mobile-session-action-close { display: grid; width: 36px; height: 36px; flex: 0 0 36px; place-items: center; padding: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--muted); cursor: pointer; }
+.app-dialog-close:hover, .mobile-session-action-close:hover { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 8%, var(--card)); color: var(--text); }
+.app-dialog-close svg, .mobile-session-action-close svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 2; }
+.app-dialog-eyebrow { color: var(--primary); font-size: 0.7rem; font-weight: 800; letter-spacing: 0.09em; text-transform: uppercase; }
+.app-dialog.is-destructive .app-dialog-eyebrow { color: var(--danger); }
+.app-dialog h2 { margin: 0; color: var(--text); font-size: 1.2rem; line-height: 1.35; }
+.app-dialog > p { margin: 0; color: var(--muted); font-size: 0.88rem; line-height: 1.55; overflow-wrap: anywhere; }
+.app-dialog > footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 9px; padding-top: 3px; }
+.app-dialog > footer button { min-height: 44px; }
 .confirmation-overlay { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 20px; background: rgba(4, 8, 16, 0.76); }
 .syntax-drill-question-overlay { z-index: 70; }
 .confirmation-dialog { width: min(500px, 100%); padding: 24px; border: 1px solid var(--border); border-top: 3px solid var(--danger); background: var(--panel); box-shadow: var(--shadow); }
@@ -1767,6 +1781,16 @@ body[data-theme='light'] .solution-chip.active {
 .mobile-interview-history-dialog > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .mobile-interview-history-dialog h2 { margin: 3px 0 0; font-size: 1.2rem; }
 .mobile-interview-history-dialog .mobile-interview-stats { margin: 0; }
+.mobile-session-action-overlay { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 18px; background: rgb(4 8 18 / 68%); backdrop-filter: blur(7px); }
+.mobile-session-action-dialog { display: grid; width: min(100%, 480px); gap: 16px; padding: 24px; border: 1px solid var(--border); border-radius: 20px; background: var(--panel); box-shadow: 0 24px 70px rgb(0 0 0 / 36%); }
+.mobile-session-action-dialog > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.mobile-session-action-dialog > header > div { display: grid; gap: 5px; }
+.mobile-session-action-dialog h2 { margin: 0; color: var(--text); font-size: 1.25rem; }
+.mobile-session-action-dialog > p { margin: 0; color: var(--muted); font-size: 0.9rem; line-height: 1.55; }
+.mobile-session-action-dialog > footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 9px; padding-top: 4px; }
+.mobile-session-action-dialog > footer button { min-height: 44px; }
+.mobile-session-action-danger { min-height: 44px; padding: 9px 14px; border: 1px solid color-mix(in srgb, var(--danger) 38%, var(--border)); border-radius: 10px; background: color-mix(in srgb, var(--danger) 14%, var(--card)); color: var(--danger); font: inherit; font-size: 0.85rem; font-weight: 750; cursor: pointer; }
+.mobile-session-action-danger:hover { background: color-mix(in srgb, var(--danger) 22%, var(--card)); }
 .mobile-interview-history-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .mobile-interview-history-list > li { border: 1px solid var(--border); border-radius: 11px; background: var(--card); }
 .mobile-interview-history-list summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; cursor: pointer; }
@@ -1954,6 +1978,10 @@ body[data-theme='light'] .solution-chip.active {
 .mobile-interview-question-timer.is-low { border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); background: color-mix(in srgb, var(--danger) 6%, var(--card)); color: var(--danger); }
 .mobile-interview-question-timer.is-low strong { color: var(--danger); }
 .mobile-interview-question-timer.is-low .mobile-interview-question-timer-track span { background: var(--danger); }
+.mobile-interview-controls .mobile-interview-question-timer.is-sticky { grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 10px; margin: 0; padding: 6px 10px; }
+.mobile-interview-controls .mobile-interview-question-timer.is-sticky > div:first-child { justify-content: flex-start; gap: 8px; white-space: nowrap; }
+.mobile-interview-controls .mobile-interview-question-timer.is-sticky > div:first-child span { color: var(--muted); font-size: 0.72rem; }
+.mobile-interview-controls .mobile-interview-question-timer.is-sticky strong { font-size: 0.92rem; }
 .mobile-interview-paused { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--warning) 35%, var(--border)); border-radius: 12px; background: color-mix(in srgb, var(--warning) 7%, var(--card)); }
 .mobile-interview-paused strong { font-size: 0.85rem; }
 .mobile-interview-paused .primary-button { min-height: 38px; padding: 7px 12px; font-size: 0.8rem; }
@@ -2505,6 +2533,8 @@ body[data-theme='light'] .solution-chip.active {
 .mobile-syntax-topic-group { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); }
 .mobile-syntax-topic-group legend { grid-column: 1 / -1; }
 .mobile-syntax-topic-group > .mobile-syntax-topic-option { justify-content: flex-start; }
+.mobile-interview-topic-actions { display: flex; grid-column: 1 / -1; gap: 12px; }
+.mobile-syntax-topic-option small { margin-left: auto; color: var(--muted); font-size: 0.72rem; white-space: nowrap; }
 .mobile-interview-random-toggle > span { display: grid; gap: 3px; }
 .mobile-interview-random-toggle small { color: var(--muted); font-size: 0.72rem; font-weight: 400; line-height: 1.4; }
 .mobile-syntax-flashcards { padding: 11px 12px; border: 1px solid var(--border); border-radius: 11px; background: var(--card); }

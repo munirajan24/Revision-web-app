@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  abortMobileInterviewSession,
   createMobileInterviewSession,
   clearMobileInterviewQuestionStats,
   expireMobileInterviewPrompt,
@@ -33,6 +34,7 @@ import {
   saveMobileInterviewSchedules,
   saveMobileInterviewSession,
   setMobileInterviewQuestionImportanceRating,
+  shouldAutoAdvanceAfterFeedback,
   type MobileInterviewPrompt,
   type MobileInterviewSchedule,
 } from './mobile-interview';
@@ -220,6 +222,14 @@ describe('mobile interview sessions', () => {
     expect(getMobileInterviewPromptLimit(0)).toBe(0);
   });
 
+  it('keeps syntax and topic-drill answer feedback open for review', () => {
+    expect(shouldAutoAdvanceAfterFeedback('syntax', 'mcq')).toBe(false);
+    expect(shouldAutoAdvanceAfterFeedback('topic-drill', 'mcq')).toBe(false);
+    expect(shouldAutoAdvanceAfterFeedback('android-topic-drill', 'mcq')).toBe(false);
+    expect(shouldAutoAdvanceAfterFeedback('learn', 'mcq')).toBe(true);
+    expect(shouldAutoAdvanceAfterFeedback('interview', 'coding')).toBe(false);
+  });
+
   it('starts a timed session and calculates remaining time from its end timestamp', () => {
     const session = createMobileInterviewSession([prompt('one'), prompt('two')], 'kotlin', 15, 1_000);
 
@@ -402,6 +412,32 @@ describe('mobile interview sessions', () => {
     expect(secondQuestion.prompts[1]).toMatchObject({ timeExpired: false, remainingSeconds: 450 });
   });
 
+  it.each(['syntax', 'topic-drill', 'android-topic-drill'] as const)('pauses an expired %s question for answer review', (mode) => {
+    const mcq = {
+      ...prompt(`${mode}-question`),
+      kind: 'mcq' as const,
+      options: [{ id: 'a', text: 'Choice A' }, { id: 'b', text: 'Choice B' }],
+      correctOptionId: 'a',
+    };
+    const session = createMobileInterviewSession([mcq, { ...mcq, id: `${mode}-next` }], 'kotlin', 0, 1_000, {
+      mode,
+      questionTimeLimitSeconds: 30,
+    });
+
+    const expired = expireMobileInterviewPrompt(session, 31_000);
+
+    expect(expired).toMatchObject({
+      activeIndex: 0,
+      status: 'paused',
+      remainingSeconds: 0,
+      endsAt: null,
+      prompts: [
+        { answered: false, skipped: false, timeExpired: true, remainingSeconds: 0 },
+        { timeExpired: false, remainingSeconds: 30 },
+      ],
+    });
+  });
+
   it('keeps an expired coding question active and paused for answer verification', () => {
     const codingPrompt = {
       ...prompt('coding'),
@@ -523,6 +559,36 @@ describe('mobile interview sessions', () => {
     expect(parseMobileInterviewBackup({ activeSession: null, history: [{ id: 'invalid' }] })).toBeUndefined();
   });
 
+  it('stores aborted attempts in history without discarding saved answers', () => {
+    const storage = memoryStorage();
+    const session = createMobileInterviewSession([
+      { ...prompt('one'), answered: true, answerText: 'My saved answer' },
+      prompt('two'),
+    ], 'kotlin', 15, 1_000);
+    const aborted = abortMobileInterviewSession(session, 2_000);
+
+    expect(aborted).toMatchObject({
+      status: 'finished',
+      finishedAt: 2_000,
+      terminationReason: 'aborted',
+    });
+    expect(aborted.prompts[0]).toMatchObject({ answered: true, answerText: 'My saved answer' });
+    expect(parseMobileInterviewSession(aborted)).toMatchObject({ terminationReason: 'aborted' });
+    saveMobileInterviewHistory(storage, [aborted]);
+    const savedHistory = loadMobileInterviewHistory(storage);
+    expect(savedHistory).toHaveLength(1);
+    expect(savedHistory[0]).toMatchObject({
+      terminationReason: 'aborted',
+      prompts: [expect.objectContaining({ answered: true, answerText: 'My saved answer' }), expect.any(Object)],
+    });
+    const backup = parseMobileInterviewBackup({ activeSession: null, history: [aborted] });
+    expect(backup?.history).toHaveLength(1);
+    expect(backup?.history[0]).toMatchObject({
+      terminationReason: 'aborted',
+      prompts: [expect.objectContaining({ answered: true, answerText: 'My saved answer' }), expect.any(Object)],
+    });
+  });
+
   it('round-trips optional learn session metadata without changing the session version', () => {
     const learnSession = createMobileInterviewSession([prompt('learn-q')], 'kotlin', 0, 1_000, {
       untimed: true,
@@ -552,6 +618,72 @@ describe('mobile interview sessions', () => {
       version: 1,
       mode: 'revision',
       prompts: [{ pickReason: 'priority' }],
+    });
+  });
+
+  it('round-trips Kotlin Topic Drill MCQs and per-option explanations', () => {
+    const topicPrompt = {
+      ...prompt('kotlin-topic-drill:html-kotlin-001'),
+      checklistTitle: 'Kotlin Topic Drill',
+      sectionId: 'kotlin-topic-drill:kotlin-basics',
+      sectionTitle: 'Kotlin - Basics',
+      kind: 'mcq' as const,
+      options: [
+        { id: 'a', text: 'Correct choice', explanation: 'This follows the Kotlin rule.' },
+        { id: 'b', text: 'Distractor', explanation: 'This confuses the two operators.' },
+      ],
+      correctOptionId: 'a',
+    };
+    const topicSession = createMobileInterviewSession([topicPrompt], 'kotlin', 0, 1_000, {
+      title: 'Kotlin Topic Drill',
+      untimed: true,
+      mode: 'topic-drill',
+    });
+
+    expect(parseMobileInterviewSession(topicSession)).toMatchObject({
+      mode: 'topic-drill',
+      title: 'Kotlin Topic Drill',
+      untimed: true,
+      prompts: [{
+        id: 'kotlin-topic-drill:html-kotlin-001',
+        kind: 'mcq',
+        options: [
+          { id: 'a', text: 'Correct choice', explanation: 'This follows the Kotlin rule.' },
+          { id: 'b', text: 'Distractor', explanation: 'This confuses the two operators.' },
+        ],
+        correctOptionId: 'a',
+      }],
+    });
+
+    const timedTopicSession = createMobileInterviewSession([topicPrompt], 'kotlin', 0, 1_000, {
+      title: 'Kotlin Topic Drill',
+      questionTimeLimitSeconds: 60,
+      mode: 'topic-drill',
+    });
+    expect(timedTopicSession).toMatchObject({
+      mode: 'topic-drill',
+      untimed: false,
+      durationSeconds: 60,
+      questionDurationSeconds: 60,
+      remainingSeconds: 60,
+      prompts: [{ timeLimitSeconds: 60, remainingSeconds: 60 }],
+    });
+
+    const androidTopicSession = createMobileInterviewSession([{
+      ...topicPrompt,
+      id: 'android-topic-drill:html-android-001',
+      checklistTitle: 'Android Topic Drill',
+      sectionId: 'android-topic-drill:android-basics',
+      sectionTitle: 'Android Basics',
+    }], 'kotlin', 0, 1_000, {
+      title: 'Android Topic Drill',
+      untimed: true,
+      mode: 'android-topic-drill',
+    });
+    expect(parseMobileInterviewSession(androidTopicSession)).toMatchObject({
+      mode: 'android-topic-drill',
+      title: 'Android Topic Drill',
+      prompts: [{ id: 'android-topic-drill:html-android-001', kind: 'mcq' }],
     });
   });
 

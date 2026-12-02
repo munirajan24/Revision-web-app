@@ -8,6 +8,7 @@ export interface InterviewQuestion {
   categoryId: QuestionCategoryId;
   category: string;
   section?: string;
+  topicPath?: string;
   prompt: string;
   answerMarkdown: string;
   answerHtml?: string;
@@ -41,6 +42,7 @@ export function parseInterviewQuestionHtml(html: string): InterviewQuestion[] {
   let mode: SourceMode = 'none';
   let topSection = '';
   let subsection = '';
+  let nestedSubsection = '';
   let includeSection = false;
 
   for (let index = 0; index < children.length; index += 1) {
@@ -54,12 +56,14 @@ export function parseInterviewQuestionHtml(html: string): InterviewQuestion[] {
       else mode = 'none';
       topSection = '';
       subsection = '';
+      nestedSubsection = '';
       includeSection = false;
       continue;
     }
 
     if (node.tagName === 'h2') {
       subsection = '';
+      nestedSubsection = '';
       if (mode === 'study' && headingText) {
         if (isStudySection(headingText)) {
           topSection = headingText;
@@ -80,6 +84,12 @@ export function parseInterviewQuestionHtml(html: string): InterviewQuestion[] {
 
     if (node.tagName === 'h3') {
       subsection = headingText;
+      nestedSubsection = '';
+      continue;
+    }
+
+    if (node.tagName === 'h4') {
+      if (headingText) nestedSubsection = headingText;
       continue;
     }
 
@@ -177,6 +187,9 @@ export function parseInterviewQuestionHtml(html: string): InterviewQuestion[] {
     const sequence = (sectionCounts.get(topSection) ?? 0) + 1;
     sectionCounts.set(topSection, sequence);
     const { categoryId, prefix } = getCategoryInfo(topSection);
+    const topicPath = categoryId === 'android'
+      ? [subsection, nestedSubsection].filter(Boolean).join(' / ')
+      : undefined;
     const displayId = `${prefix}${String(sequence).padStart(3, '0')}`;
     const id = `html-${slugify(topSection)}-${String(sequence).padStart(3, '0')}`;
     const hasAnswer = Boolean(answerText || /<img\b/i.test(answerHtml));
@@ -187,6 +200,7 @@ export function parseInterviewQuestionHtml(html: string): InterviewQuestion[] {
       categoryId,
       category: getCategoryLabel(categoryId),
       section,
+      ...(topicPath ? { topicPath } : {}),
       prompt,
       answerMarkdown: answerText,
       answerHtml,
@@ -317,7 +331,7 @@ function isInterviewSetQuestionParagraph(text: string): boolean {
 }
 
 function isSectionHeading(node: HtmlNode): boolean {
-  return isElement(node) && ['h1', 'h2', 'h3'].includes(node.tagName);
+  return isElement(node) && ['h1', 'h2', 'h3', 'h4'].includes(node.tagName);
 }
 
 function isElement(node: HtmlNode): node is HtmlElement {

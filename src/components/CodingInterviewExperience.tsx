@@ -4,6 +4,7 @@ import type { KotlinCodeMirror, KotlinPlaygroundInstance } from 'kotlin-playgrou
 import type { MobileCodingVerification, TimedMobileInterviewPrompt } from '../engine/mobile-interview';
 import type { MobileCodingQuestion } from '../data/mobile-interview-bank';
 import { outputsMatch } from '../utils/output-comparison';
+import { useAppDialog } from './AppDialogProvider';
 import {
   getProblemExamples,
   getProblemSolutions,
@@ -126,6 +127,7 @@ export default function CodingInterviewExperience({
   onTrySolution,
   onKeyboardVisibilityChange,
 }: CodingInterviewExperienceProps) {
+  const { confirm: confirmDialog } = useAppDialog();
   const problem = useMemo(
     () => prompt.codingProblemId === undefined ? undefined : problems.find((item) => item.id === prompt.codingProblemId),
     [prompt.codingProblemId],
@@ -756,15 +758,23 @@ export default function CodingInterviewExperience({
     setVerificationRetrying(false);
   }, [onPromptChange, prompt.id, result]);
 
-  const insertTemplate = () => {
-    if (code.trim() && !window.confirm('Replace the code you have typed with a runnable template?')) return;
+  const insertTemplate = async () => {
+    if (code.trim() && !await confirmDialog('Your current code will be replaced with a runnable template.', {
+      title: 'Replace your code?',
+      confirmLabel: 'Replace code',
+      destructive: true,
+    })) return;
     saveCode(getTemplate(language, problemTitle));
     if (language === 'kotlin') codeMirrorRef.current?.focus();
     else textAreaRef.current?.focus();
   };
 
-  const resetCode = () => {
-    if (!window.confirm('Clear this editor and restore its original empty starting code?')) return;
+  const resetCode = async () => {
+    if (!await confirmDialog('This clears the editor and restores its original empty starting code.', {
+      title: 'Clear the editor?',
+      confirmLabel: 'Clear code',
+      destructive: true,
+    })) return;
     saveCode('');
     if (language === 'kotlin') codeMirrorRef.current?.focus();
     else textAreaRef.current?.focus();

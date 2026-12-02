@@ -49,6 +49,7 @@ export interface MobileCodingVerification {
 export interface MobileInterviewOption {
   id: string;
   text: string;
+  explanation?: string;
 }
 
 export interface MobileInterviewPrompt {
@@ -105,10 +106,11 @@ export interface MobileInterviewSession {
   prompts: TimedMobileInterviewPrompt[];
   startedAt: number;
   finishedAt: number | null;
+  terminationReason?: 'aborted';
   title?: string;
   setIds?: string[];
   scheduleId?: string;
-  mode?: 'interview' | 'learn' | 'revision' | 'syntax';
+  mode?: 'interview' | 'learn' | 'revision' | 'syntax' | 'topic-drill' | 'android-topic-drill';
   stageId?: string;
   trackId?: string;
   untimed?: boolean;
@@ -365,6 +367,13 @@ export function getMobileInterviewPromptLimit(durationMinutes: number): number {
   return Math.ceil(durationMinutes * 2 / 3);
 }
 
+export function shouldAutoAdvanceAfterFeedback(
+  mode: MobileInterviewSession['mode'] | undefined,
+  promptKind: MobileInterviewPrompt['kind'] | undefined,
+): boolean {
+  return mode !== 'syntax' && mode !== 'topic-drill' && mode !== 'android-topic-drill' && promptKind !== 'coding';
+}
+
 export function createMobileInterviewSession(
   prompts: MobileInterviewPrompt[],
   track: MobileInterviewTrack,
@@ -377,7 +386,7 @@ export function createMobileInterviewSession(
     untimed?: boolean;
     questionTimeLimitSeconds?: number;
     programQuestionTimeLimitSeconds?: number;
-    mode?: 'interview' | 'learn' | 'revision' | 'syntax';
+    mode?: 'interview' | 'learn' | 'revision' | 'syntax' | 'topic-drill' | 'android-topic-drill';
     stageId?: string;
     trackId?: string;
   } = {},
@@ -599,6 +608,15 @@ export function expireMobileInterviewPrompt(session: MobileInterviewSession, now
       }
     : prompt);
   const activePrompt = prompts[session.activeIndex];
+  if (session.mode === 'syntax' || session.mode === 'topic-drill' || session.mode === 'android-topic-drill') {
+    return {
+      ...session,
+      prompts,
+      status: 'paused',
+      remainingSeconds: 0,
+      endsAt: null,
+    };
+  }
   if (activePrompt.kind === 'coding') {
     return {
       ...session,
@@ -648,6 +666,13 @@ export function finishMobileInterviewSession(session: MobileInterviewSession, no
   };
 }
 
+export function abortMobileInterviewSession(session: MobileInterviewSession, now = Date.now()): MobileInterviewSession {
+  return {
+    ...finishMobileInterviewSession(session, now),
+    terminationReason: 'aborted',
+  };
+}
+
 export function parseMobileInterviewSession(value: unknown): MobileInterviewSession | undefined {
   if (!isRecord(value)
     || value.version !== 1
@@ -668,10 +693,11 @@ export function parseMobileInterviewSession(value: unknown): MobileInterviewSess
     || (value.title !== undefined && typeof value.title !== 'string')
     || (value.setIds !== undefined && (!Array.isArray(value.setIds) || !value.setIds.every((id) => typeof id === 'string')))
     || (value.scheduleId !== undefined && typeof value.scheduleId !== 'string')
-    || (value.mode !== undefined && value.mode !== 'interview' && value.mode !== 'learn' && value.mode !== 'revision' && value.mode !== 'syntax')
+    || (value.mode !== undefined && value.mode !== 'interview' && value.mode !== 'learn' && value.mode !== 'revision' && value.mode !== 'syntax' && value.mode !== 'topic-drill' && value.mode !== 'android-topic-drill')
     || (value.stageId !== undefined && typeof value.stageId !== 'string')
     || (value.trackId !== undefined && typeof value.trackId !== 'string')
-    || (value.untimed !== undefined && typeof value.untimed !== 'boolean')) return undefined;
+    || (value.untimed !== undefined && typeof value.untimed !== 'boolean')
+    || (value.terminationReason !== undefined && value.terminationReason !== 'aborted')) return undefined;
 
   const isLegacySession = value.questionDurationSeconds === undefined;
   const isUntimed = value.untimed === true;
@@ -709,10 +735,11 @@ export function parseMobileInterviewSession(value: unknown): MobileInterviewSess
     prompts,
     startedAt: value.startedAt,
     finishedAt: value.finishedAt,
+    ...(value.terminationReason === 'aborted' ? { terminationReason: 'aborted' } : {}),
     ...(typeof value.title === 'string' ? { title: value.title } : {}),
     ...(Array.isArray(value.setIds) ? { setIds: [...value.setIds] } : {}),
     ...(typeof value.scheduleId === 'string' ? { scheduleId: value.scheduleId } : {}),
-    mode: value.mode === 'learn' || value.mode === 'revision' || value.mode === 'syntax' ? value.mode : 'interview',
+    mode: value.mode === 'learn' || value.mode === 'revision' || value.mode === 'syntax' || value.mode === 'topic-drill' || value.mode === 'android-topic-drill' ? value.mode : 'interview',
     ...(typeof value.stageId === 'string' ? { stageId: value.stageId } : {}),
     ...(typeof value.trackId === 'string' ? { trackId: value.trackId } : {}),
     untimed: isUntimed || value.untimed === undefined,
@@ -1149,7 +1176,10 @@ function isMobileSyntaxPractice(value: unknown): value is MobileSyntaxPractice {
 }
 
 function isMobileInterviewOption(value: unknown): value is MobileInterviewOption {
-  return isRecord(value) && typeof value.id === 'string' && typeof value.text === 'string';
+  return isRecord(value)
+    && typeof value.id === 'string'
+    && typeof value.text === 'string'
+    && (value.explanation === undefined || typeof value.explanation === 'string');
 }
 
 function isMobileCodingVerification(value: unknown): value is MobileCodingVerification {

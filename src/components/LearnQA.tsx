@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import QuestionAnswer from './QuestionAnswer';
+import { useAppDialog } from './AppDialogProvider';
 import { interviewQuestions } from '../data/interview-question-bank';
 import type { MobileBankQuestion, MobileCodingQuestion, MobileQuestionSet } from '../data/mobile-interview-bank';
 import { getProblemById, getProblemExamples, getProblemSolutions } from '../data/roadmap';
@@ -65,6 +66,7 @@ export default function LearnQA({
   storageError,
   initialStageId,
 }: LearnQAProps) {
+  const { confirm: confirmDialog } = useAppDialog();
   const hasInitialTrack = progress.tracks.some((track) => track.id === initialTrackId);
   const [view, setView] = useState<'home' | 'setup' | 'track' | 'cards'>(initialStageId && hasInitialTrack ? 'cards' : hasInitialTrack ? 'track' : 'home');
   const [selectedSetIds, setSelectedSetIds] = useState<string[]>([]);
@@ -202,8 +204,12 @@ export default function LearnQA({
       : { ...track, questions: questionsByTrack.get(track.id) ?? track.questions }) });
   };
 
-  const resetTrack = () => {
-    if (!activeTrack || !window.confirm('Reset learn progress for this track? This clears learned and review flags, stage quiz summaries, and the last-opened stage pointer for this track. It keeps shared attendance, correct, wrong, and skipped question statistics.')) return;
+  const resetTrack = async () => {
+    if (!activeTrack || !await confirmDialog('This clears learned and review flags, stage quiz summaries, and the last-opened stage for this track. Shared attendance, correct, wrong, and skipped question statistics are kept.', {
+      title: 'Reset Learn progress?',
+      confirmLabel: 'Reset track',
+      destructive: true,
+    })) return;
     const ids = new Set(activeQuestionIds);
     onProgressChange({ version: 1, tracks: progress.tracks.map((track) => ({
       ...track,
@@ -213,8 +219,12 @@ export default function LearnQA({
     setNotice('Learn progress reset. Question statistics were kept.');
   };
 
-  const removeTrack = (id: string) => {
-    if (!window.confirm('Remove this track and its Learn progress? Your interview question statistics will be kept.')) return;
+  const removeTrack = async (id: string) => {
+    if (!await confirmDialog('This removes the track and its Learn progress. Interview question statistics will be kept.', {
+      title: 'Remove this track?',
+      confirmLabel: 'Remove track',
+      destructive: true,
+    })) return;
     onProgressChange({ version: 1, tracks: progress.tracks.filter((track) => track.id !== id) });
     if (trackId === id) {
       setTrackId('');
@@ -387,8 +397,12 @@ export default function LearnQA({
                 setOptionsOpen(true);
               }}>Skip Learn, go to Quiz</button>
               <button type="button" className="secondary-button" onClick={() => markStageKnown(stage)}>Mark stage as already known</button>
-              <button type="button" className="mobile-interview-text-button" onClick={() => {
-                if (window.confirm(`Reset Stage ${stage.ordinal}? This clears learned and review flags and its quiz summary for these questions, but keeps all question statistics.`)) {
+              <button type="button" className="mobile-interview-text-button" onClick={async () => {
+                if (await confirmDialog('This clears learned and review flags and the quiz summary for these questions, but keeps all question statistics.', {
+                  title: `Reset Stage ${stage.ordinal}?`,
+                  confirmLabel: 'Reset stage',
+                  destructive: true,
+                })) {
                   const reset = resetLearnStage(activeTrack, stage);
                   const resetIds = new Set(stage.questions);
                   onProgressChange({ version: 1, tracks: progress.tracks.map((track) => ({

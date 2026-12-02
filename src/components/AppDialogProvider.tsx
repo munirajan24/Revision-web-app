@@ -31,7 +31,7 @@ export function AppDialogProvider({ children }: { children: ReactNode }) {
   const activeDialogRef = useRef<DialogRequest | null>(null);
   const queuedDialogsRef = useRef<DialogRequest[]>([]);
   const nextIdRef = useRef(0);
-  const actionButtonRef = useRef<HTMLButtonElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   const enqueueDialog = useCallback((request: DialogRequest) => {
     if (activeDialogRef.current) {
@@ -81,7 +81,7 @@ export function AppDialogProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!dialog) return undefined;
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    actionButtonRef.current?.focus();
+    closeButtonRef.current?.focus({ preventScroll: true });
     return () => previousFocus?.focus();
   }, [dialog?.id]);
 
@@ -126,6 +126,7 @@ export function AppDialogProvider({ children }: { children: ReactNode }) {
                 <h2 id="app-dialog-title">{dialog.title}</h2>
               </div>
               <button
+                ref={closeButtonRef}
                 type="button"
                 className="app-dialog-close"
                 aria-label="Close dialog"
@@ -142,7 +143,6 @@ export function AppDialogProvider({ children }: { children: ReactNode }) {
                 </button>
               )}
               <button
-                ref={actionButtonRef}
                 type="button"
                 className={dialog.destructive ? 'danger-button' : 'primary-button'}
                 onClick={() => finishDialog(true)}

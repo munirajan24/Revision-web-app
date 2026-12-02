@@ -105,7 +105,7 @@ export function buildKotlinTopicDrillPrompts(topicIds: readonly string[] = KOTLI
       referenceItems: [],
       answered: false,
       skipped: false,
-      important: false,
+      important: mapping.mcq.important,
       referenceRevealed: false,
       note: '',
       kind: 'mcq',
@@ -123,9 +123,14 @@ export function migrateKotlinTopicDrillSession(session: MobileInterviewSession):
     if (!currentPrompt) {
       throw new Error(`Saved Kotlin topic drill prompt ${savedPrompt.id} has no current MCQ mapping.`);
     }
+    const hasCurrentMcqContent = savedPrompt.kind === 'mcq'
+      && savedPrompt.text === currentPrompt.text
+      && savedPrompt.correctOptionId === currentPrompt.correctOptionId
+      && savedPrompt.explanation === currentPrompt.explanation
+      && JSON.stringify(savedPrompt.options) === JSON.stringify(currentPrompt.options);
     return {
       ...currentPrompt,
-      important: savedPrompt.important,
+      important: hasCurrentMcqContent ? savedPrompt.important : currentPrompt.important,
       note: savedPrompt.note || savedPrompt.answerText || '',
       timeLimitSeconds: 0,
       remainingSeconds: 0,

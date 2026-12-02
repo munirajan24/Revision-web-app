@@ -2613,6 +2613,20 @@ body[data-theme='light'] .solution-chip.active {
 }
 
 @media (max-width: 700px) {
+  .app-dialog-overlay {
+    grid-template-rows: minmax(0, 1fr);
+    padding: max(8px, env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px))
+      max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
+  }
+
+  .app-dialog {
+    width: 100%;
+    max-height: 100%;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
   .mobile-interview-history-overlay,
   .mobile-interview-feedback-overlay,
   .mobile-coding-verification-overlay,

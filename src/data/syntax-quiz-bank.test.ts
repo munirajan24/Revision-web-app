@@ -78,6 +78,10 @@ describe('Syntax Drill question infrastructure', () => {
     }));
     expect(uncoveredRows).toEqual([]);
     expect(authoredSyntaxQuestions.reduce<Record<string, number>>((counts, question) => {
+      counts[question.asked] = (counts[question.asked] ?? 0) + 1;
+      return counts;
+    }, {})).toEqual({ kotlin: 115, java: 119 });
+    expect(authoredSyntaxQuestions.reduce<Record<string, number>>((counts, question) => {
       counts[question.type] = (counts[question.type] ?? 0) + 1;
       return counts;
     }, {})).toMatchObject({
@@ -144,6 +148,8 @@ describe('Syntax Drill question infrastructure', () => {
     expect(auditDocument).toContain('Unmapped Kotlin/Java syntax questions: **0**');
     expect(auditDocument).toContain('Kotlin/Java syntax reference rows without a Q&A-supported drill question: **0**');
     expect(auditDocument).toContain('Every Kotlin and Java syntax reference row has at least one Q&A-backed Syntax Drill question.');
+    expect(auditDocument).toContain('| Kotlin | 115 | 115 |');
+    expect(auditDocument).toContain('| Java | 119 | 119 |');
     expect(auditDocument).not.toContain('android-syntax:');
     const documentedQuestionCount = syntaxReference.reduce((total, section) => {
       const sectionCount = authoredSyntaxQuestions.filter((question) => question.topicId === section.id).length;

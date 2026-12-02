@@ -20,6 +20,14 @@ mapping evidence.
 | Strings | 50 | 50 mapped | 0 |
 | **Total** | **234** | **234 questions mapped** | **0 rows** |
 
+## Questions by language
+
+| Language | Drill questions | Questions mapped |
+| --- | ---: | ---: |
+| Kotlin | 115 | 115 |
+| Java | 119 | 119 |
+| **Total** | **234** | **234** |
+
 - Unmapped Kotlin/Java syntax questions: **0**
 - Kotlin/Java syntax reference rows without a Q&A-supported drill question: **0**
 - Every Kotlin and Java syntax reference row has at least one Q&A-backed Syntax Drill question.

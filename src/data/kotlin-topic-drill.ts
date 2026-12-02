@@ -40,10 +40,79 @@ const mcqOrderByTopic: Record<string, number[]> = {
   'kotlin-advanced': Array.from({ length: 8 }, (_, index) => index),
   'kotlin-collections': Array.from({ length: 22 }, (_, index) => index),
   'generics-questions': [0],
-  'solid-principles': Array.from({ length: 11 }, (_, index) => index),
+  'solid-principles': Array.from({ length: 16 }, (_, index) => index),
 };
 const sourceQuestionsByTopic = new Map<string, InterviewQuestion[]>();
 const mcqsByTopic = new Map<string, KotlinTopicMcq[]>();
+const supplementalSolidQuestionIds = new Set([
+  'kotlin-topic-drill:kotlin-solid-match-s',
+  'kotlin-topic-drill:kotlin-solid-match-o',
+  'kotlin-topic-drill:kotlin-solid-match-l',
+  'kotlin-topic-drill:kotlin-solid-match-i',
+  'kotlin-topic-drill:kotlin-solid-match-d',
+]);
+const supplementalSolidQuestions: InterviewQuestion[] = [
+  {
+    id: 'kotlin-solid-match-s',
+    displayId: 'K127',
+    categoryId: 'kotlin',
+    category: 'Kotlin',
+    section: 'Kotlin / Kotlin - SOLID Principles',
+    prompt: 'Remember the S in SOLID.',
+    answerMarkdown: 'Separate responsibilities — One reason to change.',
+    hasAnswer: true,
+    hasAddedAnswer: false,
+    hasAdditionalNotes: false,
+  },
+  {
+    id: 'kotlin-solid-match-o',
+    displayId: 'K128',
+    categoryId: 'kotlin',
+    category: 'Kotlin',
+    section: 'Kotlin / Kotlin - SOLID Principles',
+    prompt: 'Remember the O in SOLID.',
+    answerMarkdown: "Extend, don't modify — Add functionality safely.",
+    hasAnswer: true,
+    hasAddedAnswer: false,
+    hasAdditionalNotes: false,
+  },
+  {
+    id: 'kotlin-solid-match-l',
+    displayId: 'K129',
+    categoryId: 'kotlin',
+    category: 'Kotlin',
+    section: 'Kotlin / Kotlin - SOLID Principles',
+    prompt: 'Remember the L in SOLID.',
+    answerMarkdown: "Replace, don't break — Respect the parent contract.",
+    hasAnswer: true,
+    hasAddedAnswer: false,
+    hasAdditionalNotes: false,
+  },
+  {
+    id: 'kotlin-solid-match-i',
+    displayId: 'K130',
+    categoryId: 'kotlin',
+    category: 'Kotlin',
+    section: 'Kotlin / Kotlin - SOLID Principles',
+    prompt: 'Remember the I in SOLID.',
+    answerMarkdown: 'Keep interfaces small — Only depend on what you need.',
+    hasAnswer: true,
+    hasAddedAnswer: false,
+    hasAdditionalNotes: false,
+  },
+  {
+    id: 'kotlin-solid-match-d',
+    displayId: 'K131',
+    categoryId: 'kotlin',
+    category: 'Kotlin',
+    section: 'Kotlin / Kotlin - SOLID Principles',
+    prompt: 'Remember the D in SOLID.',
+    answerMarkdown: 'Depend on abstractions — Interface instead of implementation.',
+    hasAnswer: true,
+    hasAddedAnswer: false,
+    hasAdditionalNotes: false,
+  },
+];
 
 for (const sourceQuestion of interviewQuestions.filter((question) => question.categoryId === 'kotlin')) {
   const topicTitle = sourceQuestion.section?.split(' / ').slice(1).join(' / ').trim() ?? '';
@@ -56,6 +125,11 @@ for (const sourceQuestion of interviewQuestions.filter((question) => question.ca
   }
   sourceQuestionsByTopic.set(topic.id, [...(sourceQuestionsByTopic.get(topic.id) ?? []), sourceQuestion]);
 }
+
+sourceQuestionsByTopic.set('solid-principles', [
+  ...(sourceQuestionsByTopic.get('solid-principles') ?? []),
+  ...supplementalSolidQuestions,
+]);
 
 for (const mcq of KOTLIN_TOPIC_DRILL_MCQS) {
   if (!topicIds.has(mcq.topicId)) {
@@ -118,6 +192,12 @@ export function migrateKotlinTopicDrillSession(session: MobileInterviewSession):
   if (session.mode !== 'topic-drill') return session;
 
   const currentPrompts = new Map(buildKotlinTopicDrillPrompts().map((prompt) => [prompt.id, prompt]));
+  const savedPromptIds = new Set(session.prompts.map((prompt) => prompt.id));
+  const solidBasePromptIds = [...currentPrompts.values()]
+    .filter((prompt) => prompt.checklistId === 'kotlin-topic-drill:solid-principles')
+    .filter((prompt) => !supplementalSolidQuestionIds.has(prompt.id))
+    .map((prompt) => prompt.id);
+  const includesAllOriginalSolidQuestions = solidBasePromptIds.every((id) => savedPromptIds.has(id));
   const prompts = session.prompts.map((savedPrompt) => {
     const currentPrompt = currentPrompts.get(savedPrompt.id);
     if (!currentPrompt) {
@@ -137,6 +217,18 @@ export function migrateKotlinTopicDrillSession(session: MobileInterviewSession):
       timeExpired: false,
     };
   });
+  if (includesAllOriginalSolidQuestions) {
+    [...currentPrompts.values()].forEach((prompt) => {
+      if (supplementalSolidQuestionIds.has(prompt.id) && !savedPromptIds.has(prompt.id)) {
+        prompts.push({
+          ...prompt,
+          timeLimitSeconds: 0,
+          remainingSeconds: 0,
+          timeExpired: false,
+        });
+      }
+    });
+  }
   const isCurrentMcqSession = session.prompts.every((savedPrompt, index) => {
     const currentPrompt = prompts[index];
     return savedPrompt.kind === 'mcq'
@@ -144,7 +236,7 @@ export function migrateKotlinTopicDrillSession(session: MobileInterviewSession):
       && savedPrompt.correctOptionId === currentPrompt.correctOptionId
       && savedPrompt.explanation === currentPrompt.explanation
       && JSON.stringify(savedPrompt.options) === JSON.stringify(currentPrompt.options);
-  });
+  }) && session.prompts.length === prompts.length;
   if (isCurrentMcqSession) return session;
 
   return {

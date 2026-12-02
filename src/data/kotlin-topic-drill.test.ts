@@ -10,19 +10,21 @@ import {
 import { createMobileInterviewSession } from '../engine/mobile-interview';
 
 describe('Kotlin Topic Drill coverage', () => {
-  it('creates exactly one answered drill prompt for every Kotlin source question', () => {
+  it('maps every Kotlin source question and includes the supplemental SOLID matches', () => {
     const sourceQuestions = interviewQuestions.filter((question) => question.categoryId === 'kotlin');
     const prompts = buildKotlinTopicDrillPrompts();
 
     expect(sourceQuestions).toHaveLength(126);
-    expect(kotlinTopicDrillMappings).toHaveLength(sourceQuestions.length);
-    expect(kotlinTopicDrillMappings.map((mapping) => mapping.sourceQuestionId)).toEqual(
+    expect(kotlinTopicDrillMappings).toHaveLength(sourceQuestions.length + 5);
+    expect(kotlinTopicDrillMappings.slice(0, sourceQuestions.length).map((mapping) => mapping.sourceQuestionId)).toEqual(
       sourceQuestions.map((question) => question.id),
     );
+    expect(kotlinTopicDrillMappings.slice(sourceQuestions.length).map((mapping) => mapping.sourceDisplayId))
+      .toEqual(['K127', 'K128', 'K129', 'K130', 'K131']);
     expect(new Set(kotlinTopicDrillMappings.map((mapping) => mapping.drillQuestionId)).size)
       .toBe(kotlinTopicDrillMappings.length);
     expect(kotlinTopicDrillMappings.every((mapping) => mapping.sourceQuestion.hasAnswer)).toBe(true);
-    expect(prompts).toHaveLength(sourceQuestions.length);
+    expect(prompts).toHaveLength(sourceQuestions.length + 5);
     expect(prompts.map((prompt) => prompt.id)).toEqual(
       kotlinTopicDrillMappings.map((mapping) => mapping.drillQuestionId),
     );
@@ -52,14 +54,19 @@ describe('Kotlin Topic Drill coverage', () => {
     expect(mappedStems.get('K119')).toContain('Interface Segregation');
     expect(mappedStems.get('K120')).toContain('Dependency Inversion');
     expect(mappedStems.get('K121')).toContain('SOLID');
-    expect(mappedStems.get('K122')).toContain('letter S');
-    expect(mappedStems.get('K123')).toContain('letter O');
-    expect(mappedStems.get('K124')).toContain('letter L');
-    expect(mappedStems.get('K125')).toContain('letter I');
-    expect(mappedStems.get('K126')).toContain('letter D');
+    expect(mappedStems.get('K122')).toContain('UserViewModel');
+    expect(mappedStems.get('K123')).toContain('Net Banking');
+    expect(mappedStems.get('K124')).toContain('remote, local, or fake');
+    expect(mappedStems.get('K125')).toContain('profile-photo');
+    expect(mappedStems.get('K126')).toContain('Hilt');
+    expect(mappedStems.get('K127')).toContain('letter S');
+    expect(mappedStems.get('K128')).toContain('letter O');
+    expect(mappedStems.get('K129')).toContain('letter L');
+    expect(mappedStems.get('K130')).toContain('letter I');
+    expect(mappedStems.get('K131')).toContain('letter D');
 
     const solidMappings = kotlinTopicDrillMappings.filter((mapping) => mapping.topicId === 'solid-principles');
-    expect(solidMappings).toHaveLength(11);
+    expect(solidMappings).toHaveLength(16);
     expect(solidMappings.slice(0, 5).map((mapping) => mapping.mcq.stem)).toEqual([
       'What is the Single Responsibility Principle (SRP)?',
       'What is the Open/Closed Principle (OCP)?',
@@ -81,11 +88,11 @@ describe('Kotlin Topic Drill coverage', () => {
       'kotlin-advanced': 8,
       'kotlin-collections': 22,
       'generics-questions': 1,
-      'solid-principles': 11,
+      'solid-principles': 16,
     });
     expect(buildKotlinTopicDrillPrompts(['coroutines'])).toHaveLength(28);
     const solidPrompts = buildKotlinTopicDrillPrompts(['solid-principles']);
-    expect(solidPrompts).toHaveLength(11);
+    expect(solidPrompts).toHaveLength(16);
     expect(solidPrompts.every((prompt) => prompt.important)).toBe(true);
   });
 
@@ -102,9 +109,13 @@ describe('Kotlin Topic Drill coverage', () => {
       return choice;
     };
 
-    expect(correctChoice('K116').text).toMatch(/one cohesive responsibility.*reason to change/i);
-    expect(correctChoice('K116').explanation).toMatch(/ViewModel.*UI state/i);
-    expect(correctChoice('K117').text).toMatch(/open for extension but closed for modification/i);
+    expect(correctChoice('K116').text).toBe('A class should have only one reason to change.');
+    expect(correctChoice('K116').explanation).toMatch(/ViewModel should manage UI state instead of handling API calls, database queries and business logic/i);
+    expect(correctChoice('K116').explanation).toMatch(/Changing API logic does not require modifying the ViewModel/i);
+    expect(correctChoice('K117').text).toBe('A class should be open for extension but closed for modification.');
+    expect(correctChoice('K117').explanation).toMatch(/UPIPayment.*CardPayment.*WalletPayment.*NetBankingPayment/i);
+    expect(correctChoice('K117').explanation).toMatch(/without modifying the existing payment implementations/i);
+    expect(correctChoice('K117').explanation).toMatch(/reduces the risk of breaking existing functionality/i);
     expect(correctChoice('K118').text).toMatch(/parent type.*replaceable.*subtypes.*expected behaviour/i);
     expect(correctChoice('K118').explanation).toContain('`GetUserUseCase` calls `UserRepository.getUser()`');
     expect(correctChoice('K118').explanation).toMatch(/remote repository.*local repository or fake repository.*same behavioural contract/i);
@@ -119,12 +130,18 @@ describe('Kotlin Topic Drill coverage', () => {
     expect(correctChoice('K120').explanation).toMatch(/Dependency Inversion is a design principle.*Dependency Injection is a technique.*Hilt is a framework/i);
     expect(correctChoice('K121').text).toMatch(/Single Responsibility.*Open\/Closed.*Liskov Substitution.*Interface Segregation.*Dependency Inversion/s);
     expect(correctChoice('K121').text).toMatch(/reduce coupling.*reusable.*maintainable.*scalable.*testable/i);
-    expect(correctChoice('K122').text).toBe('Separate responsibilities — one reason to change.');
-    expect(correctChoice('K123').text).toBe("Extend, don't modify — add functionality safely.");
-    expect(correctChoice('K124').text).toBe("Replace, don't break — respect the parent contract.");
-    expect(correctChoice('K125').text).toBe('Keep interfaces small — only depend on what you need.');
-    expect(correctChoice('K126').text).toBe('Depend on abstractions — interface instead of implementation.');
-    expect(['K122', 'K123', 'K124', 'K125', 'K126'].map((sourceId) => getQuestion(sourceId).correctOptionId))
+    expect(correctChoice('K122').text).toMatch(/ViewModel.*use case.*repository/i);
+    expect(correctChoice('K123').text).toMatch(/NetBankingPayment.*payment abstraction/i);
+    expect(getQuestion('K124').stem).toMatch(/remote, local, or fake user repositories/i);
+    expect(correctChoice('K124').text).toMatch(/UserRepository.*contract.*use case can use any/i);
+    expect(correctChoice('K125').text).toMatch(/focused `PhotoRepository`/i);
+    expect(correctChoice('K126').text).toMatch(/domain `UserRepository`.*Hilt injects the abstraction/i);
+    expect(correctChoice('K127').text).toBe('Separate responsibilities — one reason to change.');
+    expect(correctChoice('K128').text).toBe("Extend, don't modify — add functionality safely.");
+    expect(correctChoice('K129').text).toBe("Replace, don't break — respect the parent contract.");
+    expect(correctChoice('K130').text).toBe('Keep interfaces small — only depend on what you need.');
+    expect(correctChoice('K131').text).toBe('Depend on abstractions — interface instead of implementation.');
+    expect(['K127', 'K128', 'K129', 'K130', 'K131'].map((sourceId) => getQuestion(sourceId).correctOptionId))
       .toEqual(['c', 'a', 'd', 'b', 'c']);
   });
 
@@ -133,12 +150,16 @@ describe('Kotlin Topic Drill coverage', () => {
       new URL('../../Files/KOTLIN_TOPIC_DRILL_MAPPING_AUDIT.md', import.meta.url),
       'utf8',
     );
-    expect(auditDocument).toContain('| **Total** | **126** | **126** | **0** |');
+    expect(auditDocument).toContain('| **Total** | **126** | **131** | **0** | **5** |');
     expect(auditDocument).toContain('New MCQ question');
 
     KOTLIN_TOPIC_DRILL_TOPICS.forEach((topic) => {
       const mappings = kotlinTopicDrillMappings.filter((mapping) => mapping.topicId === topic.id);
-      expect(auditDocument).toContain(`| ${topic.title} | ${mappings.length} | ${mappings.length} | 0 |`);
+      const sourceCount = topic.id === 'solid-principles' ? mappings.length - 5 : mappings.length;
+      const supplementalCount = topic.id === 'solid-principles' ? 5 : 0;
+      expect(auditDocument).toContain(
+        `| ${topic.title} | ${sourceCount} | ${mappings.length} | 0 | ${supplementalCount} |`,
+      );
     });
 
     kotlinTopicDrillMappings.forEach((mapping) => {
@@ -208,6 +229,31 @@ describe('Kotlin Topic Drill coverage', () => {
     expect(migrated.prompts[0].important).toBe(true);
     expect(migrated.prompts[0].answered).toBe(false);
     expect(migrated.prompts[0].selectedOptionId).toBeUndefined();
+  });
+
+  it('adds supplemental matching questions to full saved SOLID sessions without expanding partial selections', () => {
+    const allSolidPrompts = buildKotlinTopicDrillPrompts(['solid-principles']);
+    const fullSavedSession = createMobileInterviewSession(allSolidPrompts.slice(0, 11), 'kotlin', 1_000, 1_000, {
+      title: 'Kotlin Topic Drill',
+      mode: 'topic-drill',
+      untimed: true,
+    });
+    const migratedFullSession = migrateKotlinTopicDrillSession(fullSavedSession);
+
+    expect(migratedFullSession.status).toBe('paused');
+    expect(migratedFullSession.prompts).toHaveLength(16);
+    expect(migratedFullSession.prompts.slice(-5).map((prompt) => prompt.id)).toEqual(
+      allSolidPrompts.slice(-5).map((prompt) => prompt.id),
+    );
+
+    const partialSavedSession = createMobileInterviewSession(allSolidPrompts.slice(0, 5), 'kotlin', 1_000, 1_000, {
+      title: 'Kotlin Topic Drill',
+      mode: 'topic-drill',
+      untimed: true,
+    });
+    const migratedPartialSession = migrateKotlinTopicDrillSession(partialSavedSession);
+
+    expect(migratedPartialSession.prompts).toHaveLength(5);
   });
 });
 

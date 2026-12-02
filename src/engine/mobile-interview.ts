@@ -12,7 +12,7 @@ import {
 
 export type MobileInterviewTrack = 'kotlin' | 'spring-boot' | 'mixed';
 export type MobileInterviewStatus = 'running' | 'paused' | 'finished';
-export type MobileInterviewQuestionKind = 'short-answer' | 'coding' | 'mcq' | 'syntax-code';
+export type MobileInterviewQuestionKind = 'short-answer' | 'coding' | 'mcq' | 'matching' | 'syntax-code';
 export type MobileCodingLanguage = 'kotlin' | 'java';
 export type MobileInterviewAnswerResult = 'correct' | 'incorrect';
 export type MobileInterviewPickReason = RevisionPickReason | 'important' | 'refresh';
@@ -52,6 +52,18 @@ export interface MobileInterviewOption {
   explanation?: string;
 }
 
+export interface MobileInterviewMatchingItem {
+  id: string;
+  label: string;
+  detail?: string;
+}
+
+export interface MobileInterviewMatchingQuestion {
+  leftItems: MobileInterviewMatchingItem[];
+  rightItems: MobileInterviewMatchingItem[];
+  correctMatches: Record<string, string>;
+}
+
 export interface MobileInterviewPrompt {
   id: string;
   checklistId: string;
@@ -76,6 +88,12 @@ export interface MobileInterviewPrompt {
   answerText?: string;
   selectedOptionId?: string | null;
   answerResult?: MobileInterviewAnswerResult;
+  matchingQuestion?: MobileInterviewMatchingQuestion;
+  matchingRightOrder?: string[];
+  matchingSelections?: Record<string, string>;
+  matchingActiveLeftId?: string | null;
+  matchingSubmitted?: boolean;
+  matchingScore?: number;
   syntaxPractice?: MobileSyntaxPractice;
   codingProblemId?: number;
   codingLanguage?: MobileCodingLanguage;
@@ -374,6 +392,36 @@ export function shouldAutoAdvanceAfterFeedback(
   return mode !== 'syntax' && mode !== 'topic-drill' && mode !== 'android-topic-drill' && promptKind !== 'coding';
 }
 
+export function areMobileInterviewMatchingPairsComplete(prompt: MobileInterviewPrompt): boolean {
+  const question = prompt.matchingQuestion;
+  const selections = prompt.matchingSelections ?? {};
+  return prompt.kind === 'matching'
+    && Boolean(question)
+    && Object.keys(selections).length === question?.leftItems.length
+    && question?.leftItems.every((item) => selections[item.id] !== undefined)
+    && new Set(Object.values(selections)).size === question?.leftItems.length;
+}
+
+export function getMobileInterviewMatchingScore(prompt: MobileInterviewPrompt): number {
+  const question = prompt.matchingQuestion;
+  if (prompt.kind !== 'matching' || !question) return 0;
+  return Object.entries(prompt.matchingSelections ?? {}).filter(
+    ([leftId, rightId]) => question.correctMatches[leftId] === rightId,
+  ).length;
+}
+
+export function shuffleMobileInterviewMatchingRightOrder(
+  prompt: MobileInterviewPrompt,
+  random: () => number = Math.random,
+): string[] {
+  const order = prompt.matchingQuestion?.rightItems.map(({ id }) => id) ?? [];
+  for (let index = order.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(random() * (index + 1));
+    [order[index], order[swapIndex]] = [order[swapIndex], order[index]];
+  }
+  return order;
+}
+
 export function createMobileInterviewSession(
   prompts: MobileInterviewPrompt[],
   track: MobileInterviewTrack,
@@ -469,8 +517,17 @@ export function formatMobileInterviewQaText(
   const title = session.title ?? `${session.track} interview`;
   const questionsAndAnswers = session.prompts.map((prompt, index) => {
     const correctOption = prompt.options?.find((option) => option.id === prompt.correctOptionId)?.text;
+    const matchingAnswer = prompt.kind === 'matching' && prompt.matchingQuestion
+      ? prompt.matchingQuestion.leftItems.map((item) => {
+          const match = prompt.matchingQuestion?.rightItems.find(
+            ({ id }) => id === prompt.matchingQuestion?.correctMatches[item.id],
+          );
+          return `${item.label}: ${match?.label ?? 'No correct match is available.'}`;
+        }).join('\n')
+      : undefined;
     const referenceAnswer = [
       ...(correctOption ? [`Correct option: ${correctOption}`] : []),
+      ...(matchingAnswer ? [matchingAnswer] : []),
       ...(prompt.referenceAnswer ? [prompt.referenceAnswer] : []),
       ...prompt.referenceItems.map((item) => item.text),
       ...(prompt.explanation ? [`Explanation: ${prompt.explanation}`] : []),
@@ -480,9 +537,23 @@ export function formatMobileInterviewQaText(
       const code = prompt.codingAnswers?.[language]?.trim();
       return code ? [`${language === 'kotlin' ? 'Kotlin' : 'Java'} code:\n${code}`] : [];
     });
+    const matchingResponse = prompt.kind === 'matching' && prompt.matchingQuestion
+      ? [
+          ...prompt.matchingQuestion.leftItems.map((item) => {
+            const selected = prompt.matchingQuestion?.rightItems.find(
+              ({ id }) => id === prompt.matchingSelections?.[item.id],
+            );
+            return `${item.label}: ${selected?.label ?? 'No match submitted'}`;
+          }),
+          ...(prompt.matchingSubmitted && prompt.matchingScore !== undefined
+            ? [`Matching score: ${prompt.matchingScore}/${prompt.matchingQuestion.leftItems.length}`]
+            : []),
+        ].join('\n')
+      : undefined;
     const userAnswer = [
       prompt.answerText?.trim(),
       selectedOption,
+      matchingResponse,
       prompt.note.trim(),
       ...codingAnswers,
     ].filter((answer): answer is string => Boolean(answer)).join('\n\n') || 'No answer submitted.';
@@ -1067,7 +1138,8 @@ function parsePrompt(
     || (value.pickReason !== undefined && !['due', 'weak', 'new', 'priority', 'filler', 'rest', 'important', 'refresh'].includes(String(value.pickReason)))) return undefined;
   const kind = value.kind === undefined ? undefined : value.kind;
   const options = value.options === undefined ? undefined : value.options;
-  if ((kind !== undefined && kind !== 'short-answer' && kind !== 'coding' && kind !== 'mcq' && kind !== 'syntax-code')
+  const matchingQuestion = isMobileInterviewMatchingQuestion(value.matchingQuestion) ? value.matchingQuestion : undefined;
+  if ((kind !== undefined && kind !== 'short-answer' && kind !== 'coding' && kind !== 'mcq' && kind !== 'matching' && kind !== 'syntax-code')
     || (value.referenceAnswer !== undefined && typeof value.referenceAnswer !== 'string')
     || (value.starterCode !== undefined && typeof value.starterCode !== 'string')
     || (options !== undefined && (!Array.isArray(options) || !options.every(isMobileInterviewOption)))
@@ -1076,6 +1148,12 @@ function parsePrompt(
     || (value.answerText !== undefined && typeof value.answerText !== 'string')
     || (value.selectedOptionId !== undefined && value.selectedOptionId !== null && typeof value.selectedOptionId !== 'string')
     || (value.answerResult !== undefined && value.answerResult !== 'correct' && value.answerResult !== 'incorrect')
+    || (value.matchingQuestion !== undefined && !matchingQuestion)
+    || (value.matchingRightOrder !== undefined && (!Array.isArray(value.matchingRightOrder) || !value.matchingRightOrder.every((id) => typeof id === 'string')))
+    || (value.matchingSelections !== undefined && (!matchingQuestion || !isMobileInterviewMatchingSelections(value.matchingSelections, matchingQuestion)))
+    || (value.matchingActiveLeftId !== undefined && value.matchingActiveLeftId !== null && typeof value.matchingActiveLeftId !== 'string')
+    || (value.matchingSubmitted !== undefined && typeof value.matchingSubmitted !== 'boolean')
+    || (value.matchingScore !== undefined && !isNonNegativeInteger(value.matchingScore))
     || (value.syntaxPractice !== undefined && !isMobileSyntaxPractice(value.syntaxPractice))
     || (value.codingProblemId !== undefined && (!Number.isInteger(value.codingProblemId) || typeof value.codingProblemId !== 'number' || value.codingProblemId <= 0))
     || (value.codingLanguage !== undefined && value.codingLanguage !== 'kotlin' && value.codingLanguage !== 'java')
@@ -1087,7 +1165,35 @@ function parsePrompt(
     || (value.codingProblemCollapsed !== undefined && typeof value.codingProblemCollapsed !== 'boolean')
     || (value.codingRetryUsed !== undefined && typeof value.codingRetryUsed !== 'boolean')
     || (value.codingVerification !== undefined && !isMobileCodingVerification(value.codingVerification))
-    || (kind === 'mcq' && (!options || options.length < 2 || typeof value.correctOptionId !== 'string'))) return undefined;
+    || (kind === 'mcq' && (!options || options.length < 2 || typeof value.correctOptionId !== 'string'))
+    || (kind === 'matching' && !matchingQuestion)
+    || (kind === 'matching' && value.matchingRightOrder !== undefined && (
+      value.matchingRightOrder.length !== matchingQuestion?.rightItems.length
+      || new Set(value.matchingRightOrder).size !== matchingQuestion?.rightItems.length
+      || value.matchingRightOrder.some((id) => !matchingQuestion?.rightItems.some((item) => item.id === id))
+    ))
+    || (kind === 'matching' && value.matchingActiveLeftId !== undefined && value.matchingActiveLeftId !== null
+      && !matchingQuestion?.leftItems.some((item) => item.id === value.matchingActiveLeftId))
+    || (kind === 'matching' && value.matchingScore !== undefined && value.matchingScore > (matchingQuestion?.leftItems.length ?? 0))
+    || (kind === 'matching' && value.matchingSubmitted === true && (
+      !isNonNegativeInteger(value.matchingScore)
+      || !matchingQuestion
+      || value.matchingScore !== getMatchingScore(
+        matchingQuestion,
+        isMobileInterviewMatchingSelections(value.matchingSelections, matchingQuestion) ? value.matchingSelections : undefined,
+      )
+      || value.answered !== true
+      || value.answerResult !== (value.matchingScore === matchingQuestion?.leftItems.length ? 'correct' : 'incorrect')
+    ))
+    || (kind === 'matching' && value.matchingSubmitted !== true && value.matchingScore !== undefined)
+    || (kind !== 'matching' && (
+      value.matchingQuestion !== undefined
+      || value.matchingRightOrder !== undefined
+      || value.matchingSelections !== undefined
+      || value.matchingActiveLeftId !== undefined
+      || value.matchingSubmitted !== undefined
+      || value.matchingScore !== undefined
+    ))) return undefined;
   if (kind === 'mcq' && options) {
     const optionIds = options.map((option) => option.id);
     const correctOptionId = typeof value.correctOptionId === 'string' ? value.correctOptionId : '';
@@ -1133,6 +1239,22 @@ function parsePrompt(
     ...(typeof value.answerText === 'string' ? { answerText: value.answerText } : {}),
     ...(value.selectedOptionId === null || typeof value.selectedOptionId === 'string' ? { selectedOptionId: value.selectedOptionId } : {}),
     ...(value.answerResult === 'correct' || value.answerResult === 'incorrect' ? { answerResult: value.answerResult } : {}),
+    ...(matchingQuestion ? {
+      matchingQuestion: {
+        leftItems: matchingQuestion.leftItems.map((item) => ({ ...item })),
+        rightItems: matchingQuestion.rightItems.map((item) => ({ ...item })),
+        correctMatches: { ...matchingQuestion.correctMatches },
+      },
+    } : {}),
+    ...(Array.isArray(value.matchingRightOrder) ? { matchingRightOrder: [...value.matchingRightOrder] as string[] } : {}),
+    ...(matchingQuestion && isMobileInterviewMatchingSelections(value.matchingSelections, matchingQuestion)
+      ? { matchingSelections: { ...value.matchingSelections } }
+      : {}),
+    ...(value.matchingActiveLeftId === null || typeof value.matchingActiveLeftId === 'string'
+      ? { matchingActiveLeftId: value.matchingActiveLeftId }
+      : {}),
+    ...(typeof value.matchingSubmitted === 'boolean' ? { matchingSubmitted: value.matchingSubmitted } : {}),
+    ...(typeof value.matchingScore === 'number' ? { matchingScore: value.matchingScore } : {}),
     ...(isMobileSyntaxPractice(value.syntaxPractice) ? { syntaxPractice: { ...value.syntaxPractice } } : {}),
     ...(typeof value.codingProblemId === 'number' ? { codingProblemId: value.codingProblemId } : {}),
     ...(value.codingLanguage === 'kotlin' || value.codingLanguage === 'java' ? { codingLanguage: value.codingLanguage } : {}),
@@ -1180,6 +1302,57 @@ function isMobileInterviewOption(value: unknown): value is MobileInterviewOption
     && typeof value.id === 'string'
     && typeof value.text === 'string'
     && (value.explanation === undefined || typeof value.explanation === 'string');
+}
+
+function isMobileInterviewMatchingQuestion(value: unknown): value is MobileInterviewMatchingQuestion {
+  if (!isRecord(value)
+    || !Array.isArray(value.leftItems)
+    || !Array.isArray(value.rightItems)
+    || !value.leftItems.every(isMobileInterviewMatchingItem)
+    || !value.rightItems.every(isMobileInterviewMatchingItem)
+    || !isRecord(value.correctMatches)) return false;
+  const leftIds = value.leftItems.map(({ id }) => id);
+  const rightIds = value.rightItems.map(({ id }) => id);
+  const matches = Object.entries(value.correctMatches);
+  const rightMatchIds = matches
+    .map(([, rightId]) => rightId)
+    .filter((rightId): rightId is string => typeof rightId === 'string');
+  return leftIds.length > 0
+    && leftIds.length === rightIds.length
+    && new Set(leftIds).size === leftIds.length
+    && new Set(rightIds).size === rightIds.length
+    && matches.length === leftIds.length
+    && rightMatchIds.length === matches.length
+    && matches.every(([leftId]) => leftIds.includes(leftId))
+    && rightMatchIds.every((rightId) => rightIds.includes(rightId))
+    && new Set(rightMatchIds).size === rightIds.length;
+}
+
+function isMobileInterviewMatchingItem(value: unknown): value is MobileInterviewMatchingItem {
+  return isRecord(value)
+    && typeof value.id === 'string'
+    && value.id.length > 0
+    && typeof value.label === 'string'
+    && value.label.length > 0
+    && (value.detail === undefined || typeof value.detail === 'string');
+}
+
+function isMobileInterviewMatchingSelections(value: unknown, question: MobileInterviewMatchingQuestion): value is Record<string, string> {
+  if (!isRecord(value)) return false;
+  const selections = Object.entries(value);
+  const leftIds = question.leftItems.map(({ id }) => id);
+  const rightIds = question.rightItems.map(({ id }) => id);
+  const selectedRightIds = selections
+    .map(([, rightId]) => rightId)
+    .filter((rightId): rightId is string => typeof rightId === 'string');
+  return selectedRightIds.length === selections.length
+    && selections.every(([leftId]) => leftIds.includes(leftId))
+    && selectedRightIds.every((rightId) => rightIds.includes(rightId))
+    && new Set(selectedRightIds).size === selections.length;
+}
+
+function getMatchingScore(question: MobileInterviewMatchingQuestion, selections: Record<string, string> | undefined): number {
+  return Object.entries(selections ?? {}).filter(([leftId, rightId]) => question.correctMatches[leftId] === rightId).length;
 }
 
 function isMobileCodingVerification(value: unknown): value is MobileCodingVerification {

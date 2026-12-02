@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import CodingInterviewExperience, { CodingInterviewErrorBoundary } from './CodingInterviewExperience';
+import { MobileInterviewMatching, MobileInterviewMatchingAnswer } from './MobileInterviewMatching';
 import { useAppDialog } from './AppDialogProvider';
 import LearnQA from './LearnQA';
 import { getMobileCodingQuestionBank, getMobileQuestionBank, getMobileQuestionSets, type MobileBankQuestion } from '../data/mobile-interview-bank';
@@ -50,12 +51,14 @@ import {
 import { formatAppDate, formatAppDateKey, formatAppDateTime, formatAppFileDateTime } from '../utils/date-format';
 import {
   abortMobileInterviewSession,
+  areMobileInterviewMatchingPairsComplete,
   createMobileInterviewSession,
   clearMobileInterviewQuestionStats,
   expireMobileInterviewPrompt,
   finishMobileInterviewSession,
   formatMobileInterviewQaText,
   getMobileInterviewRemainingSeconds,
+  getMobileInterviewMatchingScore,
   isProgramInterviewPrompt,
   loadMobileInterviewHistory,
   loadMobileInterviewQuestionStats,
@@ -72,6 +75,7 @@ import {
   saveMobileInterviewHistory,
   saveMobileInterviewSchedules,
   saveMobileInterviewSession,
+  shuffleMobileInterviewMatchingRightOrder,
   type MobileInterviewSchedule,
   type MobileInterviewPrompt,
   type MobileInterviewQuestionStats,
@@ -931,6 +935,7 @@ export default function MobileInterview() {
     : undefined;
   const currentSyntaxQuestion = currentPrompt ? getSyntaxQuestionById(currentPrompt.id) : undefined;
   const currentPromptIsMcq = currentPrompt?.kind === 'mcq' || currentBankQuestion?.kind === 'mcq';
+  const currentPromptIsMatching = currentPrompt?.kind === 'matching';
   const currentPromptText = currentBankQuestion?.kind === 'mcq'
     ? currentBankQuestion?.text ?? currentPrompt?.text ?? ''
     : currentPrompt?.text ?? '';
@@ -1333,6 +1338,16 @@ export default function MobileInterview() {
     } else {
       prompts = availableKotlinTopicDrillPrompts.slice(0, roundSize);
     }
+    const matchingPrompt = availableKotlinTopicDrillPrompts.find((prompt) => prompt.kind === 'matching');
+    if (matchingPrompt) {
+      prompts = [
+        matchingPrompt,
+        ...prompts.filter((prompt) => prompt.id !== matchingPrompt.id),
+      ].slice(0, roundSize);
+    }
+    prompts = prompts.map((prompt) => prompt.kind === 'matching'
+      ? { ...prompt, matchingRightOrder: shuffleMobileInterviewMatchingRightOrder(prompt) }
+      : prompt);
     if (prompts.length === 0) {
       setStorageError('No Kotlin Topic Drill questions match these choices.');
       return;
@@ -1461,7 +1476,10 @@ export default function MobileInterview() {
   };
 
   const submitAnswer = () => {
-    if (!session || !currentPrompt || session.status !== 'running') return;
+    const canSubmitExpiredMatching = currentPrompt?.kind === 'matching'
+      && currentPrompt.timeExpired
+      && areMobileInterviewMatchingPairsComplete(currentPrompt);
+    if (!session || !currentPrompt || (session.status !== 'running' && !canSubmitExpiredMatching)) return;
     const now = Date.now();
     const pausePromptAsSkipped = (remainingSeconds: number) => {
       recordQuestionStat(session.id, currentPrompt.id, recordMobileInterviewQuestionSkipped, 'skipped-question statistics');
@@ -1529,6 +1547,42 @@ export default function MobileInterview() {
       setFeedback(null);
       return;
     }
+    if (currentPrompt.kind === 'matching') {
+      if (!areMobileInterviewMatchingPairsComplete(currentPrompt)) return;
+      const score = getMobileInterviewMatchingScore(currentPrompt);
+      const result: 'correct' | 'incorrect' = score === currentPrompt.matchingQuestion?.leftItems.length
+        ? 'correct'
+        : 'incorrect';
+      recordQuestionStat(session.id, currentPrompt.id, recordMobileInterviewQuestionAttendance, 'question attendance statistics');
+      recordQuestionStat(
+        session.id,
+        currentPrompt.id,
+        (storage, sessionId, promptId) => recordMobileInterviewQuestionAnswerResult(storage, sessionId, promptId, result),
+        'answer-result statistics',
+      );
+      recordRevisionAssessment(session.id, currentPrompt.id, result);
+      const answeredSession = {
+        ...session,
+        prompts: session.prompts.map((prompt, index) => index === session.activeIndex
+          ? {
+              ...prompt,
+              answered: true,
+              skipped: false,
+              answerResult: result,
+              matchingSubmitted: true,
+              matchingScore: score,
+            }
+          : prompt),
+      };
+      setSession(pauseMobileInterviewSession(answeredSession, now));
+      setFeedback({
+        promptId: currentPrompt.id,
+        result,
+        reveal: true,
+        answerViewed: false,
+      });
+      return;
+    }
     const submittedAnswer = currentPrompt.answerText ?? currentPrompt.note;
     if ((session.mode === 'learn' || session.mode === 'revision' || session.mode === 'syntax')
       && !currentPromptIsMcq && !submittedAnswer.trim()) {
@@ -1584,7 +1638,8 @@ export default function MobileInterview() {
 
   const revealDrillAnswer = () => {
     if (!session || (session.mode !== 'syntax' && !isTopicDrillMode(session.mode))
-      || !currentPrompt || (session.status !== 'running' && !currentPrompt.timeExpired)) return;
+      || !currentPrompt || currentPrompt.kind === 'matching'
+      || (session.status !== 'running' && !currentPrompt.timeExpired)) return;
     recordQuestionStat(session.id, currentPrompt.id, recordMobileInterviewQuestionSkipped, 'skipped-question statistics');
     recordRevisionAssessment(session.id, currentPrompt.id, 'skipped');
     const revealedSession = {
@@ -2495,7 +2550,7 @@ export default function MobileInterview() {
       <section className="mobile-interview mobile-interview-setup mobile-syntax-setup">
         <header className="mobile-interview-top mobile-interview-page-heading">
           <button className="mobile-interview-back" type="button" onClick={() => setMode(false)} aria-label="Return to Mobile Interview home">‹</button>
-          <div><span className="mobile-interview-kicker">New {isAndroidTopicDrill ? 'Android' : 'Kotlin'} multiple-choice practice</span><h2>{drillTitle}</h2></div>
+          <div><span className="mobile-interview-kicker">New {isAndroidTopicDrill ? 'Android multiple-choice' : 'Kotlin'} practice</span><h2>{drillTitle}</h2></div>
         </header>
         {hasCurrentSession && session && session.status !== 'finished' && (
           <section className="mobile-interview-resume-card">
@@ -2508,7 +2563,9 @@ export default function MobileInterview() {
           </section>
         )}
         <div className="mobile-interview-setup-card">
-          <p>Practice new MCQs across the {isAndroidTopicDrill ? 'Android' : 'Kotlin'} source topics. Every question has one correct answer and an explanation for every option. All {drillMappings.length} source questions are mapped.</p>
+          <p>{isAndroidTopicDrill
+            ? `Practice new MCQs across the Android source topics. Every question has one correct answer and an explanation for every option. All ${drillMappings.length} source questions are mapped.`
+            : `Practice mapped questions across the Kotlin source topics. MCQs have one correct answer and an explanation for every option; rounds that include SOLID begin with interactive matching. All ${drillMappings.length} Kotlin Topic Drill questions are mapped.`}</p>
           <fieldset className="mobile-syntax-choice-group mobile-syntax-topic-group">
             <legend>{isAndroidTopicDrill ? 'Android' : 'Kotlin'} topics</legend>
             <div className="mobile-interview-topic-actions">
@@ -2600,7 +2657,7 @@ export default function MobileInterview() {
               </LongPressDefaultOption>
             ))}
           </fieldset>
-          <p className="mobile-syntax-timer-note">Every {drillTitle} MCQ uses the selected timer. All {drillMappings.length} questions remain mapped; topic and mistake filters only affect round eligibility.</p>
+          <p className="mobile-syntax-timer-note">Every {drillTitle} {isAndroidTopicDrill ? 'MCQ' : 'question'} uses the selected timer. All {drillMappings.length} questions remain mapped; topic and mistake filters only affect round eligibility.</p>
           <label className="mobile-interview-random-toggle">
             <input
               type="checkbox"
@@ -2611,7 +2668,7 @@ export default function MobileInterview() {
           </label>
           <div className="mobile-interview-available" aria-live="polite">
             <strong>{availablePrompts.length}</strong>
-            <span>eligible MCQs · {allTopicsSelected ? `all ${isAndroidTopicDrill ? 'Android' : 'Kotlin'} topics` : 'selected topics'} · {roundSize === 'all' ? 'all eligible questions' : `up to ${roundSize}`}</span>
+            <span>eligible {isAndroidTopicDrill ? 'MCQs' : 'questions'} · {allTopicsSelected ? `all ${isAndroidTopicDrill ? 'Android' : 'Kotlin'} topics` : 'selected topics'} · {roundSize === 'all' ? 'all eligible questions' : `up to ${roundSize}`}</span>
           </div>
           {storageError && <p className="mobile-interview-storage-error" role="alert">{storageError}</p>}
           <button
@@ -2898,6 +2955,14 @@ export default function MobileInterview() {
               {session.mode === 'learn' && (prompt.answerResult === 'incorrect' || prompt.skipped || isBlankLearnAnswer(prompt))
                 && <div className="mobile-interview-recap-reference"><strong>Reference answer</strong><p>{getReferenceAnswer(prompt)}</p></div>}
               {session.mode === 'syntax' && <details className="mobile-syntax-recap-answer"><summary>Show reference answer</summary><pre>{getReferenceAnswer(prompt)}</pre></details>}
+              {isTopicDrillMode(session.mode) && prompt.kind === 'matching' && (
+                prompt.matchingSubmitted
+                  ? <details className="mobile-syntax-recap-answer">
+                      <summary>Show matching answers and score</summary>
+                      <MobileInterviewMatchingAnswer prompt={prompt} />
+                    </details>
+                  : <p className="mobile-interview-recap-empty-answer">Matching was not submitted; the answer key is withheld.</p>
+              )}
               {isTopicDrillMode(session.mode) && prompt.kind === 'mcq' && prompt.options && (
                 <details className="mobile-syntax-recap-answer">
                   <summary>Show answer and option explanations</summary>
@@ -3052,9 +3117,9 @@ export default function MobileInterview() {
             {currentPrompt.timeExpired && stickyDrillTimer ? (
               <>
                 <strong>Time is up</strong>
-                <button className="primary-button" type="button" onClick={revealDrillAnswer}>
-                  View answer
-                </button>
+                {currentPromptIsMatching
+                  ? <span>{areMobileInterviewMatchingPairsComplete(currentPrompt) ? 'Check your completed matches to see the score.' : 'Unmatched questions will be skipped when you continue.'}</span>
+                  : <button className="primary-button" type="button" onClick={revealDrillAnswer}>View answer</button>}
               </>
             ) : currentPrompt.timeExpired && codingActive ? (
               <>
@@ -3131,7 +3196,22 @@ export default function MobileInterview() {
                 ))}
               </fieldset>
             )}
-            {!currentPromptIsMcq && (
+            {currentPromptIsMatching && (
+              <MobileInterviewMatching
+                prompt={currentPrompt}
+                disabled={session.status === 'paused'}
+                onUpdate={(update) => updatePrompt(currentPrompt.id, update)}
+                onShuffleReset={() => updatePrompt(currentPrompt.id, {
+                  matchingRightOrder: shuffleMobileInterviewMatchingRightOrder(currentPrompt),
+                  matchingSelections: {},
+                  matchingActiveLeftId: null,
+                  matchingSubmitted: false,
+                  matchingScore: undefined,
+                  answerResult: undefined,
+                })}
+              />
+            )}
+            {!currentPromptIsMcq && !currentPromptIsMatching && (
               <>
                 <label className="mobile-interview-note">
                   <span className="mobile-interview-sr-only">{currentPrompt.kind === 'coding' ? 'Your code answer' : 'Your answer'}</span>
@@ -3158,12 +3238,16 @@ export default function MobileInterview() {
               <button
                 className="primary-button mobile-interview-submit"
                 type="button"
-                disabled={session.status === 'paused' || (currentPromptIsMcq && !currentPrompt.selectedOptionId)}
+                disabled={(session.status === 'paused' && !currentPrompt.timeExpired)
+                  || (currentPromptIsMcq && !currentPrompt.selectedOptionId)
+                  || (currentPromptIsMatching && (
+                    currentPrompt.matchingSubmitted === true || !areMobileInterviewMatchingPairsComplete(currentPrompt)
+                  ))}
                 onClick={submitAnswer}
               >
-                Submit
+                {currentPromptIsMatching ? 'Check Answers' : 'Submit'}
               </button>
-              {(session.mode === 'syntax' || isTopicDrillMode(session.mode)) && (
+              {(session.mode === 'syntax' || isTopicDrillMode(session.mode)) && !currentPromptIsMatching && (
                 <button className="secondary-button" type="button" onClick={revealDrillAnswer} disabled={session.status !== 'running' && !currentPrompt.timeExpired}>
                   Show answer
                 </button>
@@ -3211,7 +3295,9 @@ export default function MobileInterview() {
                   </section>
                   <section className="mobile-interview-feedback-reference">
                     <h3>Answer</h3>
-                    {currentSyntaxQuestion && currentSyntaxAnswerCard ? (
+                    {currentPrompt.kind === 'matching' ? (
+                      <MobileInterviewMatchingAnswer prompt={currentPrompt} />
+                    ) : currentSyntaxQuestion && currentSyntaxAnswerCard ? (
                       <div className="mobile-syntax-answer-card">
                         <div className={`mobile-syntax-answer-status ${feedback.result === 'correct' ? 'is-correct' : feedback.result === 'incorrect' ? 'is-not-yet' : ''}`}>
                           {feedback.result === 'correct'
@@ -3375,7 +3461,7 @@ export default function MobileInterview() {
                 || ((session.mode === 'learn' || session.mode === 'revision') && feedback.result === 'submitted')
                 || (session.mode === 'syntax' && currentPrompt.syntaxPractice?.type === 'android-code' && feedback.result === 'submitted')
               ))
-                && !currentPromptIsMcq && currentPrompt.kind !== 'coding' && (
+                && !currentPromptIsMcq && currentPrompt.kind !== 'coding' && currentPrompt.kind !== 'matching' && (
                 <div className="mobile-interview-self-assessment" role="group" aria-label="Assess your answer">
                   <span>{feedback.result === 'submitted' ? 'How did you do?' : 'Your assessment'}</span>
                   <button type="button" className={feedback.result === 'correct' ? 'is-selected' : ''} aria-pressed={feedback.result === 'correct'} onClick={() => assessShortAnswer('correct')}>
@@ -3779,6 +3865,14 @@ function renderPrompt(item: Pick<MobileInterviewPrompt, 'text' | 'codeTerms'>) {
 
 function getReferenceAnswer(prompt: MobileInterviewPrompt): string {
   if (prompt.referenceAnswer) return prompt.referenceAnswer;
+  if (prompt.kind === 'matching' && prompt.matchingQuestion) {
+    return prompt.matchingQuestion.leftItems.map((item) => {
+      const match = prompt.matchingQuestion?.rightItems.find(
+        ({ id }) => id === prompt.matchingQuestion?.correctMatches[item.id],
+      );
+      return `${item.label}: ${match?.label ?? 'No correct match is available.'}`;
+    }).join('\n');
+  }
   if (prompt.referenceItems.length > 0) return prompt.referenceItems.map((item) => `• ${item.text}`).join('\n');
   return 'No reference answer is available for this question.';
 }
@@ -3796,6 +3890,14 @@ function groupSyntaxReferenceRows(
 }
 
 function getSubmittedPromptAnswer(prompt: MobileInterviewPrompt): string {
+  if (prompt.kind === 'matching' && prompt.matchingQuestion) {
+    const selections = prompt.matchingSelections ?? {};
+    const matches = prompt.matchingQuestion.leftItems.map((item) => {
+      const selectedMatch = prompt.matchingQuestion?.rightItems.find(({ id }) => id === selections[item.id]);
+      return `${item.label}: ${selectedMatch?.label ?? 'No match'}`;
+    });
+    return `${matches.join('; ')} (${prompt.matchingScore ?? getMobileInterviewMatchingScore(prompt)}/${prompt.matchingQuestion.leftItems.length})`;
+  }
   return prompt.answerText?.trim()
     || prompt.note.trim()
     || prompt.options?.find((option) => option.id === prompt.selectedOptionId)?.text

@@ -1,27 +1,27 @@
-# Kotlin Topic Drill MCQ Mapping Audit
+# Kotlin Topic Drill Question Mapping Audit
 
-Scope: 126 Kotlin interview-question topics in `Files/Checklist/Android/Interview Questions Android/InterviewQuestionsAndroid.html`, plus 5 supplemental Kotlin SOLID memory-match questions.
+Scope: 126 Kotlin interview-question topics in `Files/Checklist/Android/Interview Questions Android/InterviewQuestionsAndroid.html`, plus 5 supplemental Kotlin SOLID memory-match MCQs and 1 interactive SOLID matching question.
 
-Each of the 126 HTML source questions is mapped one-to-one to a newly authored MCQ. Five additional drill-only SOLID memory-match questions are tracked as K127-K131. Every MCQ has four options, one correct answer, and an explanation for every option.
+Each of the 126 HTML source questions is mapped one-to-one to a newly authored MCQ. Five additional drill-only SOLID memory-match MCQs are tracked as K127-K131, and the interactive matching exercise is K132. The drill contains 132 questions: 131 MCQs and 1 matching exercise.
 
 ## Coverage by topic
 
-| Kotlin topic | HTML source questions | New MCQs | Uncovered HTML source questions | Supplemental drill-only MCQs |
-| --- | ---: | ---: | ---: | ---: |
-| Kotlin - Basics | 56 | 56 | 0 | 0 |
-| Coroutines | 28 | 28 | 0 | 0 |
-| Kotlin - Advanced | 8 | 8 | 0 | 0 |
-| Kotlin - Collections | 22 | 22 | 0 | 0 |
-| Generics Questions | 1 | 1 | 0 | 0 |
-| Kotlin - SOLID Principles | 11 | 16 | 0 | 5 |
-| **Total** | **126** | **131** | **0** | **5** |
+| Kotlin topic | HTML source questions | New MCQs | Interactive matching questions | Uncovered HTML source questions | Supplemental drill-only MCQs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Kotlin - Basics | 56 | 56 | 0 | 0 | 0 |
+| Coroutines | 28 | 28 | 0 | 0 | 0 |
+| Kotlin - Advanced | 8 | 8 | 0 | 0 | 0 |
+| Kotlin - Collections | 22 | 22 | 0 | 0 | 0 |
+| Generics Questions | 1 | 1 | 0 | 0 | 0 |
+| Kotlin - SOLID Principles | 11 | 16 | 1 | 0 | 5 |
+| **Total** | **126** | **131** | **1** | **0** | **5** |
 ## High-priority SOLID interview coverage
 
-All 16 SOLID MCQs are pre-marked important (★) in the drill. The first five directly define SRP, OCP, LSP, ISP, and DIP, followed by a recap, the five original Android scenario questions, and five supplemental matching questions for the S/O/L/I/D memory phrases. The first five answers include the requested Android examples and benefits.
+All 16 SOLID MCQs and the interactive matching exercise are marked important (★). The matching exercise is inserted first in any round that includes SOLID; the 16 existing MCQs retain their content and relative order. The first five MCQs directly define SRP, OCP, LSP, ISP, and DIP, followed by a recap, the five original Android scenario questions, and five supplemental memory-phrase MCQs. The first five answers include the requested Android examples and benefits.
 
-## Source-to-MCQ mapping
+## Source-to-drill mapping
 
-| Topic | Source display ID | Source question ID | Drill question ID | Original source question | New MCQ question | Correct answer |
+| Topic | Source display ID | Source question ID | Drill question ID | Original source question | New drill question | Correct answer |
 | --- | --- | --- | --- | --- | --- | --- |
 | Kotlin - Basics | K001 | html-kotlin-001 | kotlin-topic-drill:html-kotlin-001 | What is Kotlin? | Which description best identifies Kotlin? | [B] A statically typed, modern language designed to interoperate with Java and run on the JVM. |
 | Kotlin - Basics | K002 | html-kotlin-002 | kotlin-topic-drill:html-kotlin-002 | ✍️ What is Functional Programming in Java? | Which design most directly applies functional programming principles? | [B] Build a new result from pure transformations and avoid mutating shared state. |
@@ -155,6 +155,20 @@ All 16 SOLID MCQs are pre-marked important (★) in the drill. The first five di
 | Kotlin - SOLID Principles | K129 | kotlin-solid-match-l | kotlin-topic-drill:kotlin-solid-match-l | Remember the L in SOLID. | Which memory phrase matches the letter L in SOLID? | [D] Replace, don't break — respect the parent contract. |
 | Kotlin - SOLID Principles | K130 | kotlin-solid-match-i | kotlin-topic-drill:kotlin-solid-match-i | Remember the I in SOLID. | Which memory phrase matches the letter I in SOLID? | [B] Keep interfaces small — only depend on what you need. |
 | Kotlin - SOLID Principles | K131 | kotlin-solid-match-d | kotlin-topic-drill:kotlin-solid-match-d | Remember the D in SOLID. | Which memory phrase matches the letter D in SOLID? | [C] Depend on abstractions — interface instead of implementation. |
+| Kotlin - SOLID Principles | K132 | kotlin-solid-principles-match | kotlin-topic-drill:kotlin-solid-principles-match | Match each SOLID principle with its correct meaning. | Match each SOLID principle with its correct meaning. | [Interactive] S → Separate responsibilities; O → Extend, don't modify; L → Replace, don't break; I → Keep interfaces small; D → Depend on abstractions. |
+
+## Interactive matching answer
+
+The right column is shuffled for every new Kotlin Topic Drill attempt, and matches are validated by stable IDs rather than displayed positions.
+
+| Principle | Correct meaning |
+| --- | --- |
+| S — Single Responsibility Principle | Separate responsibilities — One reason to change. |
+| O — Open/Closed Principle | Extend, don't modify — Add functionality safely. |
+| L — Liskov Substitution Principle | Replace, don't break — Respect the parent contract. |
+| I — Interface Segregation Principle | Keep interfaces small — Only depend on what you need. |
+| D — Dependency Inversion Principle | Depend on abstractions — Interface instead of implementation. |
+
 ## Option-by-option explanations
 
 | Drill question ID | Option A | Option B | Option C | Option D |

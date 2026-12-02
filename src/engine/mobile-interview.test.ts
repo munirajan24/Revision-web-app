@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   abortMobileInterviewSession,
+  areMobileInterviewMatchingPairsComplete,
   createMobileInterviewSession,
   clearMobileInterviewQuestionStats,
   expireMobileInterviewPrompt,
@@ -8,6 +9,7 @@ import {
   formatMobileInterviewQaText,
   getMobileInterviewPromptLimit,
   getMobileInterviewRemainingSeconds,
+  getMobileInterviewMatchingScore,
   isProgramInterviewPrompt,
   loadMobileInterviewHistory,
   loadMobileInterviewBackup,
@@ -34,6 +36,7 @@ import {
   saveMobileInterviewSchedules,
   saveMobileInterviewSession,
   setMobileInterviewQuestionImportanceRating,
+  shuffleMobileInterviewMatchingRightOrder,
   shouldAutoAdvanceAfterFeedback,
   type MobileInterviewPrompt,
   type MobileInterviewSchedule,
@@ -217,6 +220,46 @@ describe('mobile interview question statistics', () => {
 });
 
 describe('mobile interview sessions', () => {
+  it('persists stable matching IDs and rejects duplicate assignments', () => {
+    const matchingPrompt: MobileInterviewPrompt = {
+      ...prompt('solid-match'),
+      kind: 'matching',
+      matchingQuestion: {
+        leftItems: [{ id: 'srp', label: 'S — Single Responsibility Principle' }, { id: 'ocp', label: 'O — Open/Closed Principle' }],
+        rightItems: [{ id: 'meaning-srp', label: 'Separate responsibilities' }, { id: 'meaning-ocp', label: "Extend, don't modify" }],
+        correctMatches: { srp: 'meaning-srp', ocp: 'meaning-ocp' },
+      },
+      matchingRightOrder: ['meaning-ocp', 'meaning-srp'],
+      matchingSelections: { srp: 'meaning-srp', ocp: 'meaning-ocp' },
+      matchingSubmitted: true,
+      matchingScore: 2,
+      answered: true,
+      answerResult: 'correct',
+    };
+    const session = createMobileInterviewSession([matchingPrompt], 'kotlin', 0, 1_000, { untimed: true });
+    const restored = parseMobileInterviewSession(session);
+
+    expect(restored?.prompts[0]).toMatchObject({
+      kind: 'matching',
+      matchingRightOrder: ['meaning-ocp', 'meaning-srp'],
+      matchingSelections: { srp: 'meaning-srp', ocp: 'meaning-ocp' },
+      matchingSubmitted: true,
+      matchingScore: 2,
+    });
+    expect(areMobileInterviewMatchingPairsComplete(matchingPrompt)).toBe(true);
+    expect(getMobileInterviewMatchingScore(matchingPrompt)).toBe(2);
+    expect(shuffleMobileInterviewMatchingRightOrder(matchingPrompt, () => 0))
+      .not.toEqual(matchingPrompt.matchingQuestion?.rightItems.map(({ id }) => id));
+
+    const invalidPrompt = {
+      ...session.prompts[0],
+      matchingSelections: { srp: 'meaning-srp', ocp: 'meaning-srp' },
+      matchingScore: 1,
+      answerResult: 'incorrect' as const,
+    };
+    expect(parseMobileInterviewSession({ ...session, prompts: [invalidPrompt] })).toBeUndefined();
+  });
+
   it('scales the question round to the selected time limit', () => {
     expect([15, 30, 45].map(getMobileInterviewPromptLimit)).toEqual([10, 20, 30]);
     expect(getMobileInterviewPromptLimit(0)).toBe(0);
@@ -358,6 +401,31 @@ describe('mobile interview sessions', () => {
     expect(text).toContain('Question 2 — Null safety\nChoose the correct option.\n\nReference answer:\nCorrect option: Option B\nExample answer\n\nYour answer:\nOption A');
     expect(text).toContain('Question 3 — Null safety\nWrite a Kotlin program.\n\nReference answer:\nfun main() { println("hello") }\n\nYour answer:\nKotlin code:\nfun main() { println("hello") }\n\nJava code:\nclass Main { }');
     expect(text).toContain('----------------------------------------');
+  });
+
+  it('exports matching answers, the correct mapping and the individual score', () => {
+    const matchingPrompt: MobileInterviewPrompt = {
+      ...prompt('solid-match'),
+      kind: 'matching',
+      matchingQuestion: {
+        leftItems: [{ id: 'srp', label: 'S — Single Responsibility Principle' }, { id: 'ocp', label: 'O — Open/Closed Principle' }],
+        rightItems: [{ id: 'meaning-srp', label: 'Separate responsibilities' }, { id: 'meaning-ocp', label: "Extend, don't modify" }],
+        correctMatches: { srp: 'meaning-srp', ocp: 'meaning-ocp' },
+      },
+      matchingSelections: { srp: 'meaning-ocp', ocp: 'meaning-srp' },
+      matchingSubmitted: true,
+      matchingScore: 0,
+      answered: true,
+      answerResult: 'incorrect',
+    };
+    const session = createMobileInterviewSession([matchingPrompt], 'kotlin', 0, 1_000, {
+      untimed: true,
+      title: 'Kotlin Topic Drill',
+    });
+    const text = formatMobileInterviewQaText(session);
+
+    expect(text).toContain('Reference answer:\nS — Single Responsibility Principle: Separate responsibilities\nO — Open/Closed Principle: Extend, don\'t modify');
+    expect(text).toContain('Your answer:\nS — Single Responsibility Principle: Extend, don\'t modify\nO — Open/Closed Principle: Separate responsibilities\nMatching score: 0/2');
   });
 
   it('creates untimed sessions that preserve section order through pause, resume, and navigation', () => {

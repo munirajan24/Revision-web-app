@@ -1,6 +1,12 @@
 import { interviewQuestions, type InterviewQuestion } from './interview-question-bank';
 import type { MobileInterviewPrompt, MobileInterviewSession } from '../engine/mobile-interview';
-import { KOTLIN_TOPIC_DRILL_MCQS, type KotlinTopicMcq } from './kotlin-topic-drill-questions';
+import {
+  KOTLIN_TOPIC_DRILL_MATCHING_QUESTIONS,
+  KOTLIN_TOPIC_DRILL_MCQS,
+  type KotlinTopicMatchingDefinition,
+  type KotlinTopicMcq,
+} from './kotlin-topic-drill-questions';
+import type { MobileInterviewMatchingQuestion } from '../engine/mobile-interview';
 
 export const KOTLIN_TOPIC_DRILL_TITLE = 'Kotlin Topic Drill';
 
@@ -18,15 +24,19 @@ export const KOTLIN_TOPIC_DRILL_TOPICS: KotlinTopicDrillTopic[] = [
   { id: 'solid-principles', title: 'Kotlin - SOLID Principles' },
 ];
 
-export interface KotlinTopicDrillMapping {
+interface KotlinTopicDrillMappingBase {
   sourceQuestion: InterviewQuestion;
   sourceQuestionId: string;
   sourceDisplayId: string;
   drillQuestionId: string;
   topicId: string;
   topicTitle: string;
-  mcq: KotlinTopicMcq;
 }
+
+export type KotlinTopicDrillMapping = KotlinTopicDrillMappingBase & (
+  | { kind: 'mcq'; mcq: KotlinTopicMcq; matchingQuestion?: never }
+  | { kind: 'matching'; mcq?: never; matchingQuestion: MobileInterviewMatchingQuestion }
+);
 
 const topicByTitle = new Map(KOTLIN_TOPIC_DRILL_TOPICS.map((topic) => [topic.title.toLowerCase(), topic]));
 const topicIds = new Set(KOTLIN_TOPIC_DRILL_TOPICS.map((topic) => topic.id));
@@ -50,6 +60,7 @@ const supplementalSolidQuestionIds = new Set([
   'kotlin-topic-drill:kotlin-solid-match-l',
   'kotlin-topic-drill:kotlin-solid-match-i',
   'kotlin-topic-drill:kotlin-solid-match-d',
+  'kotlin-topic-drill:kotlin-solid-principles-match',
 ]);
 const supplementalSolidQuestions: InterviewQuestion[] = [
   {
@@ -112,6 +123,18 @@ const supplementalSolidQuestions: InterviewQuestion[] = [
     hasAddedAnswer: false,
     hasAdditionalNotes: false,
   },
+  {
+    id: 'kotlin-solid-principles-match',
+    displayId: 'K132',
+    categoryId: 'kotlin',
+    category: 'Kotlin',
+    section: 'Kotlin / Kotlin - SOLID Principles',
+    prompt: 'Match each SOLID principle with its correct meaning.',
+    answerMarkdown: 'S — Separate responsibilities; O — Extend, don’t modify; L — Replace, don’t break; I — Keep interfaces small; D — Depend on abstractions.',
+    hasAnswer: true,
+    hasAddedAnswer: false,
+    hasAdditionalNotes: false,
+  },
 ];
 
 for (const sourceQuestion of interviewQuestions.filter((question) => question.categoryId === 'kotlin')) {
@@ -138,19 +161,35 @@ for (const mcq of KOTLIN_TOPIC_DRILL_MCQS) {
   mcqsByTopic.set(mcq.topicId, [...(mcqsByTopic.get(mcq.topicId) ?? []), mcq]);
 }
 
+const matchingQuestionsByTopic = new Map<string, KotlinTopicMatchingDefinition[]>();
+for (const matchingQuestion of KOTLIN_TOPIC_DRILL_MATCHING_QUESTIONS) {
+  if (!topicIds.has(matchingQuestion.topicId)) {
+    throw new Error(`Kotlin topic drill matching question has an unknown topic: ${matchingQuestion.topicId}.`);
+  }
+  matchingQuestionsByTopic.set(matchingQuestion.topicId, [
+    ...(matchingQuestionsByTopic.get(matchingQuestion.topicId) ?? []),
+    matchingQuestion,
+  ]);
+}
+
 export const kotlinTopicDrillMappings: KotlinTopicDrillMapping[] = KOTLIN_TOPIC_DRILL_TOPICS.flatMap((topic) => {
   const sourceQuestions = sourceQuestionsByTopic.get(topic.id) ?? [];
   const mcqs = mcqsByTopic.get(topic.id) ?? [];
+  const matchingQuestions = matchingQuestionsByTopic.get(topic.id) ?? [];
+  const matchingSourceIds = new Set(matchingQuestions.map(({ sourceQuestionId }) => sourceQuestionId));
+  const mcqSourceQuestions = sourceQuestions.filter((question) => !matchingSourceIds.has(question.id));
   const mcqOrder = mcqOrderByTopic[topic.id];
-  if (sourceQuestions.length !== mcqs.length || sourceQuestions.length !== mcqOrder?.length) {
+  if (mcqSourceQuestions.length !== mcqs.length || mcqSourceQuestions.length !== mcqOrder?.length
+    || sourceQuestions.length !== mcqSourceQuestions.length + matchingQuestions.length) {
     throw new Error(
-      `Kotlin topic drill ${topic.id} has ${sourceQuestions.length} source questions, ${mcqs.length} MCQs, and ${mcqOrder?.length ?? 0} source mappings.`,
+      `Kotlin topic drill ${topic.id} has ${sourceQuestions.length} source questions, ${mcqs.length} MCQs, ${matchingQuestions.length} matching questions, and ${mcqOrder?.length ?? 0} MCQ mappings.`,
     );
   }
   if (new Set(mcqOrder).size !== mcqOrder.length || mcqOrder.some((index) => !mcqs[index])) {
     throw new Error(`Kotlin topic drill ${topic.id} has invalid or duplicate MCQ ordering.`);
   }
-  return sourceQuestions.map((sourceQuestion, index) => ({
+  const mcqMappings = mcqSourceQuestions.map((sourceQuestion, index) => ({
+    kind: 'mcq' as const,
     sourceQuestion,
     sourceQuestionId: sourceQuestion.id,
     sourceDisplayId: sourceQuestion.displayId ?? sourceQuestion.id,
@@ -159,6 +198,23 @@ export const kotlinTopicDrillMappings: KotlinTopicDrillMapping[] = KOTLIN_TOPIC_
     topicTitle: topic.title,
     mcq: mcqs[mcqOrder[index]],
   }));
+  const matchingMappings = matchingQuestions.map((definition) => {
+    const sourceQuestion = sourceQuestions.find(({ id }) => id === definition.sourceQuestionId);
+    if (!sourceQuestion) {
+      throw new Error(`Kotlin matching question ${definition.sourceQuestionId} has no source record.`);
+    }
+    return {
+      kind: 'matching' as const,
+      sourceQuestion,
+      sourceQuestionId: sourceQuestion.id,
+      sourceDisplayId: sourceQuestion.displayId ?? sourceQuestion.id,
+      drillQuestionId: `kotlin-topic-drill:${sourceQuestion.id}`,
+      topicId: topic.id,
+      topicTitle: topic.title,
+      matchingQuestion: definition.matchingQuestion,
+    };
+  });
+  return [...mcqMappings, ...matchingMappings];
 });
 
 if (kotlinTopicDrillMappings.length === 0) {
@@ -167,25 +223,41 @@ if (kotlinTopicDrillMappings.length === 0) {
 
 export function buildKotlinTopicDrillPrompts(topicIds: readonly string[] = KOTLIN_TOPIC_DRILL_TOPICS.map(({ id }) => id)): MobileInterviewPrompt[] {
   const selectedTopicIds = new Set(topicIds);
-  return kotlinTopicDrillMappings
+  const prompts = kotlinTopicDrillMappings
     .filter((mapping) => selectedTopicIds.has(mapping.topicId))
-    .map((mapping) => ({
+    .map((mapping): MobileInterviewPrompt => ({
       id: mapping.drillQuestionId,
       checklistId: `kotlin-topic-drill:${mapping.topicId}`,
       checklistTitle: KOTLIN_TOPIC_DRILL_TITLE,
       sectionId: `kotlin-topic-drill:${mapping.topicId}`,
       sectionTitle: mapping.topicTitle,
-      text: mapping.mcq.stem,
+      text: mapping.kind === 'matching' ? mapping.sourceQuestion.prompt : mapping.mcq.stem,
       referenceItems: [],
       answered: false,
       skipped: false,
-      important: mapping.mcq.important,
+      important: mapping.kind === 'matching' ? true : mapping.mcq.important,
       referenceRevealed: false,
       note: '',
-      kind: 'mcq',
-      options: mapping.mcq.options,
-      correctOptionId: mapping.mcq.correctOptionId,
+      kind: mapping.kind,
+      ...(mapping.kind === 'matching'
+        ? {
+            matchingQuestion: {
+              leftItems: mapping.matchingQuestion.leftItems.map((item) => ({ ...item })),
+              rightItems: mapping.matchingQuestion.rightItems.map((item) => ({ ...item })),
+              correctMatches: { ...mapping.matchingQuestion.correctMatches },
+            },
+            matchingRightOrder: mapping.matchingQuestion.rightItems.map(({ id }) => id),
+            matchingSelections: {},
+            matchingSubmitted: false,
+          }
+        : {
+            options: mapping.mcq.options,
+            correctOptionId: mapping.mcq.correctOptionId,
+          }),
     }));
+  const matchingIndex = prompts.findIndex((prompt) => prompt.kind === 'matching');
+  if (!selectedTopicIds.has('solid-principles') || matchingIndex <= 0) return prompts;
+  return [prompts[matchingIndex], ...prompts.slice(0, matchingIndex), ...prompts.slice(matchingIndex + 1)];
 }
 
 export function migrateKotlinTopicDrillSession(session: MobileInterviewSession): MobileInterviewSession {
@@ -204,14 +276,29 @@ export function migrateKotlinTopicDrillSession(session: MobileInterviewSession):
       throw new Error(`Saved Kotlin topic drill prompt ${savedPrompt.id} has no current MCQ mapping.`);
     }
     const hasCurrentMcqContent = savedPrompt.kind === 'mcq'
+      && currentPrompt.kind === 'mcq'
       && savedPrompt.text === currentPrompt.text
       && savedPrompt.correctOptionId === currentPrompt.correctOptionId
       && savedPrompt.explanation === currentPrompt.explanation
       && JSON.stringify(savedPrompt.options) === JSON.stringify(currentPrompt.options);
+    const hasCurrentMatchingContent = savedPrompt.kind === 'matching'
+      && currentPrompt.kind === 'matching'
+      && savedPrompt.text === currentPrompt.text
+      && JSON.stringify(savedPrompt.matchingQuestion) === JSON.stringify(currentPrompt.matchingQuestion);
     return {
       ...currentPrompt,
-      important: hasCurrentMcqContent ? savedPrompt.important : currentPrompt.important,
+      important: hasCurrentMcqContent || hasCurrentMatchingContent ? savedPrompt.important : currentPrompt.important,
       note: savedPrompt.note || savedPrompt.answerText || '',
+      ...(hasCurrentMatchingContent ? {
+        answered: savedPrompt.answered,
+        skipped: savedPrompt.skipped,
+        answerResult: savedPrompt.answerResult,
+        matchingRightOrder: savedPrompt.matchingRightOrder ?? currentPrompt.matchingRightOrder,
+        matchingSelections: savedPrompt.matchingSelections ?? {},
+        matchingActiveLeftId: savedPrompt.matchingActiveLeftId,
+        matchingSubmitted: savedPrompt.matchingSubmitted ?? false,
+        matchingScore: savedPrompt.matchingScore,
+      } : {}),
       timeLimitSeconds: 0,
       remainingSeconds: 0,
       timeExpired: false,
@@ -228,16 +315,23 @@ export function migrateKotlinTopicDrillSession(session: MobileInterviewSession):
         });
       }
     });
+    const matchingIndex = prompts.findIndex((prompt) => prompt.kind === 'matching');
+    if (matchingIndex > 0) {
+      prompts.unshift(...prompts.splice(matchingIndex, 1));
+    }
   }
-  const isCurrentMcqSession = session.prompts.every((savedPrompt, index) => {
+  const isCurrentDrillSession = session.prompts.every((savedPrompt, index) => {
     const currentPrompt = prompts[index];
-    return savedPrompt.kind === 'mcq'
+    return savedPrompt.kind === currentPrompt.kind
       && savedPrompt.text === currentPrompt.text
-      && savedPrompt.correctOptionId === currentPrompt.correctOptionId
-      && savedPrompt.explanation === currentPrompt.explanation
-      && JSON.stringify(savedPrompt.options) === JSON.stringify(currentPrompt.options);
+      && (savedPrompt.kind === 'mcq' && currentPrompt.kind === 'mcq'
+        ? savedPrompt.correctOptionId === currentPrompt.correctOptionId
+          && savedPrompt.explanation === currentPrompt.explanation
+          && JSON.stringify(savedPrompt.options) === JSON.stringify(currentPrompt.options)
+        : savedPrompt.kind === 'matching' && currentPrompt.kind === 'matching'
+          && JSON.stringify(savedPrompt.matchingQuestion) === JSON.stringify(currentPrompt.matchingQuestion));
   }) && session.prompts.length === prompts.length;
-  if (isCurrentMcqSession) return session;
+  if (isCurrentDrillSession) return session;
 
   return {
     ...session,

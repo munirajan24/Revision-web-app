@@ -1,3 +1,5 @@
+import type { MobileInterviewMatchingQuestion } from '../engine/mobile-interview';
+
 export interface KotlinTopicMcqOption {
   id: 'a' | 'b' | 'c' | 'd';
   text: string;
@@ -10,6 +12,14 @@ export interface KotlinTopicMcq {
   stem: string;
   options: [KotlinTopicMcqOption, KotlinTopicMcqOption, KotlinTopicMcqOption, KotlinTopicMcqOption];
   correctOptionId: KotlinTopicMcqOption['id'];
+}
+
+export interface KotlinTopicMatchingDefinition {
+  sourceQuestionId: string;
+  topicId: string;
+  important: boolean;
+  stem: string;
+  matchingQuestion: MobileInterviewMatchingQuestion;
 }
 
 type Choice = [text: string, explanation: string];
@@ -439,4 +449,36 @@ export const KOTLIN_TOPIC_DRILL_MCQS: KotlinTopicMcq[] = [
   mcq(solid, 'Which memory phrase matches the letter D in SOLID?', 2,
     ['Depend on abstractions — interface instead of implementation.', 'D is Dependency Inversion: high-level business logic depends on abstractions rather than concrete implementations.'],
     [['Separate responsibilities — one reason to change.', 'That memory phrase matches S, the Single Responsibility Principle.'], ["Extend, don't modify — add functionality safely.", 'That memory phrase matches O, the Open/Closed Principle.'], ['Keep interfaces small — only depend on what you need.', 'That memory phrase matches I, the Interface Segregation Principle.']]),
+];
+
+export const KOTLIN_TOPIC_DRILL_MATCHING_QUESTIONS: KotlinTopicMatchingDefinition[] = [
+  {
+    sourceQuestionId: 'kotlin-solid-principles-match',
+    topicId: solid,
+    important: true,
+    stem: 'Match each SOLID principle with its correct meaning.',
+    matchingQuestion: {
+      leftItems: [
+        { id: 'srp', label: 'S — Single Responsibility Principle' },
+        { id: 'ocp', label: 'O — Open/Closed Principle' },
+        { id: 'lsp', label: 'L — Liskov Substitution Principle' },
+        { id: 'isp', label: 'I — Interface Segregation Principle' },
+        { id: 'dip', label: 'D — Dependency Inversion Principle' },
+      ],
+      rightItems: [
+        { id: 'meaning-dip', label: 'Depend on abstractions', detail: 'Interface instead of implementation.' },
+        { id: 'meaning-lsp', label: "Replace, don't break", detail: 'Respect the parent contract.' },
+        { id: 'meaning-srp', label: 'Separate responsibilities', detail: 'One reason to change.' },
+        { id: 'meaning-isp', label: 'Keep interfaces small', detail: 'Only depend on what you need.' },
+        { id: 'meaning-ocp', label: "Extend, don't modify", detail: 'Add functionality safely.' },
+      ],
+      correctMatches: {
+        srp: 'meaning-srp',
+        ocp: 'meaning-ocp',
+        lsp: 'meaning-lsp',
+        isp: 'meaning-isp',
+        dip: 'meaning-dip',
+      },
+    },
+  },
 ];

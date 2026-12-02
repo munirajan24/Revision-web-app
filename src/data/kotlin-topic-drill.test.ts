@@ -13,32 +13,39 @@ describe('Kotlin Topic Drill coverage', () => {
   it('maps every Kotlin source question and includes the supplemental SOLID matches', () => {
     const sourceQuestions = interviewQuestions.filter((question) => question.categoryId === 'kotlin');
     const prompts = buildKotlinTopicDrillPrompts();
+    const mcqMappings = kotlinTopicDrillMappings.filter((mapping) => mapping.kind === 'mcq');
+    const matchingMapping = kotlinTopicDrillMappings.find((mapping) => mapping.kind === 'matching');
 
     expect(sourceQuestions).toHaveLength(126);
-    expect(kotlinTopicDrillMappings).toHaveLength(sourceQuestions.length + 5);
+    expect(kotlinTopicDrillMappings).toHaveLength(sourceQuestions.length + 6);
     expect(kotlinTopicDrillMappings.slice(0, sourceQuestions.length).map((mapping) => mapping.sourceQuestionId)).toEqual(
       sourceQuestions.map((question) => question.id),
     );
     expect(kotlinTopicDrillMappings.slice(sourceQuestions.length).map((mapping) => mapping.sourceDisplayId))
-      .toEqual(['K127', 'K128', 'K129', 'K130', 'K131']);
+      .toEqual(['K127', 'K128', 'K129', 'K130', 'K131', 'K132']);
     expect(new Set(kotlinTopicDrillMappings.map((mapping) => mapping.drillQuestionId)).size)
       .toBe(kotlinTopicDrillMappings.length);
     expect(kotlinTopicDrillMappings.every((mapping) => mapping.sourceQuestion.hasAnswer)).toBe(true);
-    expect(prompts).toHaveLength(sourceQuestions.length + 5);
+    expect(prompts).toHaveLength(sourceQuestions.length + 6);
     expect(prompts.map((prompt) => prompt.id)).toEqual(
-      kotlinTopicDrillMappings.map((mapping) => mapping.drillQuestionId),
+      [matchingMapping?.drillQuestionId, ...mcqMappings.map((mapping) => mapping.drillQuestionId)],
     );
-    expect(prompts.every((prompt) => prompt.kind === 'mcq')).toBe(true);
-    expect(kotlinTopicDrillMappings.every((mapping) => (
-      mapping.mcq.stem.trim().toLowerCase() !== mapping.sourceQuestion.prompt.trim().toLowerCase()
+    expect(prompts[0].kind).toBe('matching');
+    expect(mcqMappings).toHaveLength(131);
+    expect(mcqMappings.every((mapping) => (
+      mapping.kind === 'mcq'
+      && mapping.mcq.stem.trim().toLowerCase() !== mapping.sourceQuestion.prompt.trim().toLowerCase()
       && mapping.mcq.options.length === 4
       && mapping.mcq.options.every((option) => option.explanation.trim().length > 0)
       && mapping.mcq.options.filter((option) => option.id === mapping.mcq.correctOptionId).length === 1
       && new Set(mapping.mcq.options.map((option) => option.text.trim().toLowerCase())).size === 4
     ))).toBe(true);
-    expect(new Set(kotlinTopicDrillMappings.map((mapping) => mapping.mcq.stem.trim().toLowerCase())).size)
-      .toBe(kotlinTopicDrillMappings.length);
-    const mappedStems = new Map(kotlinTopicDrillMappings.map((mapping) => [mapping.sourceDisplayId, mapping.mcq.stem]));
+    expect(new Set(mcqMappings.map((mapping) => mapping.kind === 'mcq' ? mapping.mcq.stem.trim().toLowerCase() : ''))
+      .size).toBe(mcqMappings.length);
+    const mappedStems = new Map(kotlinTopicDrillMappings.map((mapping) => [
+      mapping.sourceDisplayId,
+      mapping.kind === 'mcq' ? mapping.mcq.stem : mapping.sourceQuestion.prompt,
+    ]));
     expect(mappedStems.get('K001')).toContain('Kotlin');
     expect(mappedStems.get('K003')).toContain('JVM libraries');
     expect(mappedStems.get('K038')).toContain('base class');
@@ -64,19 +71,22 @@ describe('Kotlin Topic Drill coverage', () => {
     expect(mappedStems.get('K129')).toContain('letter L');
     expect(mappedStems.get('K130')).toContain('letter I');
     expect(mappedStems.get('K131')).toContain('letter D');
+    expect(mappedStems.get('K132')).toContain('Match each SOLID principle');
 
     const solidMappings = kotlinTopicDrillMappings.filter((mapping) => mapping.topicId === 'solid-principles');
-    expect(solidMappings).toHaveLength(16);
-    expect(solidMappings.slice(0, 5).map((mapping) => mapping.mcq.stem)).toEqual([
+    expect(solidMappings).toHaveLength(17);
+    const solidMcqMappings = solidMappings.filter((mapping) => mapping.kind === 'mcq');
+    expect(solidMcqMappings).toHaveLength(16);
+    expect(solidMcqMappings.slice(0, 5).map((mapping) => mapping.kind === 'mcq' ? mapping.mcq.stem : '')).toEqual([
       'What is the Single Responsibility Principle (SRP)?',
       'What is the Open/Closed Principle (OCP)?',
       'What is the Liskov Substitution Principle (LSP)?',
       'What is the Interface Segregation Principle (ISP)?',
       'What is the Dependency Inversion Principle (DIP)?',
     ]);
-    expect(solidMappings.every((mapping) => mapping.mcq.important)).toBe(true);
+    expect(solidMappings.every((mapping) => mapping.kind === 'matching' || mapping.mcq.important)).toBe(true);
     expect(kotlinTopicDrillMappings.filter((mapping) => mapping.topicId !== 'solid-principles')
-      .every((mapping) => !mapping.mcq.important)).toBe(true);
+      .every((mapping) => mapping.kind === 'mcq' && !mapping.mcq.important)).toBe(true);
 
     const counts = Object.fromEntries(KOTLIN_TOPIC_DRILL_TOPICS.map((topic) => [
       topic.id,
@@ -88,18 +98,19 @@ describe('Kotlin Topic Drill coverage', () => {
       'kotlin-advanced': 8,
       'kotlin-collections': 22,
       'generics-questions': 1,
-      'solid-principles': 16,
+      'solid-principles': 17,
     });
     expect(buildKotlinTopicDrillPrompts(['coroutines'])).toHaveLength(28);
     const solidPrompts = buildKotlinTopicDrillPrompts(['solid-principles']);
-    expect(solidPrompts).toHaveLength(16);
+    expect(solidPrompts).toHaveLength(17);
+    expect(solidPrompts[0].kind).toBe('matching');
     expect(solidPrompts.every((prompt) => prompt.important)).toBe(true);
   });
 
   it('teaches the supplied SOLID definitions and Android examples in the important questions', () => {
     const getQuestion = (sourceDisplayId: string) => {
       const mapping = kotlinTopicDrillMappings.find((item) => item.sourceDisplayId === sourceDisplayId);
-      if (!mapping) throw new Error(`Missing Kotlin source question ${sourceDisplayId}.`);
+      if (!mapping || mapping.kind !== 'mcq') throw new Error(`Missing Kotlin MCQ source question ${sourceDisplayId}.`);
       return mapping.mcq;
     };
     const correctChoice = (sourceDisplayId: string) => {
@@ -145,31 +156,66 @@ describe('Kotlin Topic Drill coverage', () => {
       .toEqual(['c', 'a', 'd', 'b', 'c']);
   });
 
-  it('documents every source-to-MCQ mapping and correct answer in the audit', () => {
+  it('adds a five-pair SOLID matching question before all existing questions', () => {
+    const prompts = buildKotlinTopicDrillPrompts();
+    const matchingPrompt = prompts[0];
+    if (matchingPrompt.kind !== 'matching' || !matchingPrompt.matchingQuestion) {
+      throw new Error('Expected the new SOLID matching question at the start of the drill.');
+    }
+
+    expect(matchingPrompt.id).toBe('kotlin-topic-drill:kotlin-solid-principles-match');
+    expect(matchingPrompt.matchingQuestion.leftItems.map(({ id }) => id)).toEqual(['srp', 'ocp', 'lsp', 'isp', 'dip']);
+    expect(matchingPrompt.matchingQuestion.rightItems.map(({ id }) => id)).toEqual([
+      'meaning-dip', 'meaning-lsp', 'meaning-srp', 'meaning-isp', 'meaning-ocp',
+    ]);
+    expect(matchingPrompt.matchingQuestion.correctMatches).toEqual({
+      srp: 'meaning-srp',
+      ocp: 'meaning-ocp',
+      lsp: 'meaning-lsp',
+      isp: 'meaning-isp',
+      dip: 'meaning-dip',
+    });
+    expect(prompts.filter((prompt) => prompt.kind === 'matching')).toHaveLength(1);
+    expect(prompts.slice(1).map(({ id }) => id)).toEqual(
+      kotlinTopicDrillMappings.filter((mapping) => mapping.kind === 'mcq').map(({ drillQuestionId }) => drillQuestionId),
+    );
+    expect(buildKotlinTopicDrillPrompts(['coroutines']).every((prompt) => prompt.kind === 'mcq')).toBe(true);
+  });
+
+  it('documents every source-to-drill mapping and correct answer in the audit', () => {
     const auditDocument = readFileSync(
       new URL('../../Files/KOTLIN_TOPIC_DRILL_MAPPING_AUDIT.md', import.meta.url),
       'utf8',
     );
-    expect(auditDocument).toContain('| **Total** | **126** | **131** | **0** | **5** |');
-    expect(auditDocument).toContain('New MCQ question');
+    expect(auditDocument).toContain('| **Total** | **126** | **131** | **1** | **0** | **5** |');
+    expect(auditDocument).toContain('New drill question');
 
     KOTLIN_TOPIC_DRILL_TOPICS.forEach((topic) => {
       const mappings = kotlinTopicDrillMappings.filter((mapping) => mapping.topicId === topic.id);
-      const sourceCount = topic.id === 'solid-principles' ? mappings.length - 5 : mappings.length;
+      const matchingCount = mappings.filter((mapping) => mapping.kind === 'matching').length;
+      const mcqCount = mappings.filter((mapping) => mapping.kind === 'mcq').length;
+      const sourceCount = mappings.length - (topic.id === 'solid-principles' ? 6 : 0);
       const supplementalCount = topic.id === 'solid-principles' ? 5 : 0;
       expect(auditDocument).toContain(
-        `| ${topic.title} | ${sourceCount} | ${mappings.length} | 0 | ${supplementalCount} |`,
+        `| ${topic.title} | ${sourceCount} | ${mcqCount} | ${matchingCount} | 0 | ${supplementalCount} |`,
       );
     });
 
     kotlinTopicDrillMappings.forEach((mapping) => {
-      expect(auditDocument).toContain(
-        `| ${topicName(mapping.topicId)} | ${mapping.sourceDisplayId} | ${mapping.sourceQuestionId} | ${mapping.drillQuestionId} | ${mapping.sourceQuestion.prompt} | ${mapping.mcq.stem} | [${mapping.mcq.correctOptionId.toUpperCase()}] ${mapping.mcq.options.find((option) => option.id === mapping.mcq.correctOptionId)?.text} |`,
-      );
-      const optionCells = mapping.mcq.options.map((option) => (
-        `**${option.text}** — ${option.explanation}`.replace(/\|/g, '\\|')
-      ));
-      expect(auditDocument).toContain(`| ${mapping.drillQuestionId} | ${optionCells.join(' | ')} |`);
+      if (mapping.kind === 'matching') {
+        expect(auditDocument).toContain(
+          `| ${topicName(mapping.topicId)} | ${mapping.sourceDisplayId} | ${mapping.sourceQuestionId} | ${mapping.drillQuestionId} | ${mapping.sourceQuestion.prompt} | ${mapping.sourceQuestion.prompt} | [Interactive] S → Separate responsibilities; O → Extend, don't modify; L → Replace, don't break; I → Keep interfaces small; D → Depend on abstractions. |`,
+        );
+        expect(auditDocument).toContain('| S — Single Responsibility Principle | Separate responsibilities — One reason to change. |');
+      } else {
+        expect(auditDocument).toContain(
+          `| ${topicName(mapping.topicId)} | ${mapping.sourceDisplayId} | ${mapping.sourceQuestionId} | ${mapping.drillQuestionId} | ${mapping.sourceQuestion.prompt} | ${mapping.mcq.stem} | [${mapping.mcq.correctOptionId.toUpperCase()}] ${mapping.mcq.options.find((option) => option.id === mapping.mcq.correctOptionId)?.text} |`,
+        );
+        const optionCells = mapping.mcq.options.map((option) => (
+          `**${option.text}** — ${option.explanation}`.replace(/\|/g, '\\|')
+        ));
+        expect(auditDocument).toContain(`| ${mapping.drillQuestionId} | ${optionCells.join(' | ')} |`);
+      }
     });
   });
 
@@ -233,24 +279,37 @@ describe('Kotlin Topic Drill coverage', () => {
 
   it('adds supplemental matching questions to full saved SOLID sessions without expanding partial selections', () => {
     const allSolidPrompts = buildKotlinTopicDrillPrompts(['solid-principles']);
-    const fullSavedSession = createMobileInterviewSession(allSolidPrompts.slice(0, 11), 'kotlin', 1_000, 1_000, {
+    const fullSavedSession = createMobileInterviewSession(
+      allSolidPrompts.filter((prompt) => prompt.kind === 'mcq').slice(0, 11),
+      'kotlin',
+      1_000,
+      1_000,
+      {
       title: 'Kotlin Topic Drill',
       mode: 'topic-drill',
       untimed: true,
-    });
+      },
+    );
     const migratedFullSession = migrateKotlinTopicDrillSession(fullSavedSession);
 
     expect(migratedFullSession.status).toBe('paused');
-    expect(migratedFullSession.prompts).toHaveLength(16);
+    expect(migratedFullSession.prompts).toHaveLength(17);
+    expect(migratedFullSession.prompts[0].kind).toBe('matching');
     expect(migratedFullSession.prompts.slice(-5).map((prompt) => prompt.id)).toEqual(
       allSolidPrompts.slice(-5).map((prompt) => prompt.id),
     );
 
-    const partialSavedSession = createMobileInterviewSession(allSolidPrompts.slice(0, 5), 'kotlin', 1_000, 1_000, {
+    const partialSavedSession = createMobileInterviewSession(
+      allSolidPrompts.filter((prompt) => prompt.kind === 'mcq').slice(0, 5),
+      'kotlin',
+      1_000,
+      1_000,
+      {
       title: 'Kotlin Topic Drill',
       mode: 'topic-drill',
       untimed: true,
-    });
+      },
+    );
     const migratedPartialSession = migrateKotlinTopicDrillSession(partialSavedSession);
 
     expect(migratedPartialSession.prompts).toHaveLength(5);

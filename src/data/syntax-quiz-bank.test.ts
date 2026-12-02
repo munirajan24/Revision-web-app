@@ -145,7 +145,7 @@ describe('Syntax Drill question infrastructure', () => {
       .some((question) => question.id === 'syntax:collections:transform-collections:java:04')).toBe(true);
     const auditDocument = readFileSync(new URL('../../Files/SYNTAX_DRILL_MAPPING_AUDIT.md', import.meta.url), 'utf8');
     expect(auditDocument).toContain(
-      '| **Total** | **115** | **119** | **234** | **234 questions mapped** | **0 rows** |',
+      '| **Total** | **115** | **119** | **234** | **96** | **96** | **192** | **0** | **0** |',
     );
     expect(auditDocument).toContain('Unmapped Kotlin/Java syntax questions: **0**');
     expect(auditDocument).toContain('Kotlin/Java syntax reference rows without a Q&A-supported drill question: **0**');
@@ -161,9 +161,16 @@ describe('Syntax Drill question infrastructure', () => {
       const javaQuestionCount = authoredSyntaxQuestions.filter((question) => (
         question.topicId === section.id && question.asked === 'java'
       )).length;
-      const missingRowCount = uncoveredRows.filter((rowKey) => rowKey.startsWith(`${section.id}/`)).length;
+      const kotlinRowCount = section.concepts.reduce((count, concept) => count + concept.rows.kotlin.length, 0);
+      const javaRowCount = section.concepts.reduce((count, concept) => count + concept.rows.java.length, 0);
+      const uncoveredKotlinRowCount = uncoveredRows.filter((rowKey) => (
+        rowKey.startsWith(`${section.id}/`) && rowKey.includes('/kotlin/')
+      )).length;
+      const uncoveredJavaRowCount = uncoveredRows.filter((rowKey) => (
+        rowKey.startsWith(`${section.id}/`) && rowKey.includes('/java/')
+      )).length;
       expect(auditDocument).toContain(
-        `| ${section.title} | ${kotlinQuestionCount} | ${javaQuestionCount} | ${sectionCount} | ${sectionCount} mapped | ${missingRowCount} |`,
+        `| ${section.title} | ${kotlinQuestionCount} | ${javaQuestionCount} | ${sectionCount} | ${kotlinRowCount} | ${javaRowCount} | ${kotlinRowCount + javaRowCount} | ${uncoveredKotlinRowCount} | ${uncoveredJavaRowCount} |`,
       );
       return total + sectionCount;
     }, 0);

@@ -11,14 +11,14 @@ mapping evidence.
 
 ## Question mapping coverage
 
-| Syntax topic | Kotlin questions | Java questions | Drill questions | Questions mapped | Reference rows needing questions |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Core data access | 10 | 8 | 18 | 18 mapped | 0 |
-| Iteration | 8 | 8 | 16 | 16 mapped | 0 |
-| Collections | 59 | 64 | 123 | 123 mapped | 0 |
-| Everyday syntax | 13 | 14 | 27 | 27 mapped | 0 |
-| Strings | 25 | 25 | 50 | 50 mapped | 0 |
-| **Total** | **115** | **119** | **234** | **234 questions mapped** | **0 rows** |
+| Syntax topic | Kotlin questions | Java questions | Drill questions | Kotlin syntax rows available | Java syntax rows available | Total syntax rows | Uncovered Kotlin rows | Uncovered Java rows |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Core data access | 10 | 8 | 18 | 8 | 8 | 16 | 0 | 0 |
+| Iteration | 8 | 8 | 16 | 4 | 4 | 8 | 0 | 0 |
+| Collections | 59 | 64 | 123 | 55 | 55 | 110 | 0 | 0 |
+| Everyday syntax | 13 | 14 | 27 | 10 | 10 | 20 | 0 | 0 |
+| Strings | 25 | 25 | 50 | 19 | 19 | 38 | 0 | 0 |
+| **Total** | **115** | **119** | **234** | **96** | **96** | **192** | **0** | **0** |
 
 ## Questions by language
 

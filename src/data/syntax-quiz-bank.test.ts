@@ -144,9 +144,8 @@ describe('Syntax Drill question infrastructure', () => {
     expect(getSyntaxQuestionsForReferenceRow('collections', 'transform-collections', 'java', 2)
       .some((question) => question.id === 'syntax:collections:transform-collections:java:04')).toBe(true);
     const auditDocument = readFileSync(new URL('../../Files/SYNTAX_DRILL_MAPPING_AUDIT.md', import.meta.url), 'utf8');
-    expect(auditDocument).toContain(
-      '| **Total** | **115** | **119** | **234** | **96** | **96** | **192** | **0** | **0** |',
-    );
+    expect(auditDocument).toContain('| **Total** | **115** | **119** | **234** |');
+    expect(auditDocument).toContain('| **Total** | **96 / 96** | **96 / 96** | **0 / 0** |');
     expect(auditDocument).toContain('Unmapped Kotlin/Java syntax questions: **0**');
     expect(auditDocument).toContain('Kotlin/Java syntax reference rows without a Q&A-supported drill question: **0**');
     expect(auditDocument).toContain('Every Kotlin and Java syntax reference row has at least one Q&A-backed Syntax Drill question.');
@@ -170,7 +169,10 @@ describe('Syntax Drill question infrastructure', () => {
         rowKey.startsWith(`${section.id}/`) && rowKey.includes('/java/')
       )).length;
       expect(auditDocument).toContain(
-        `| ${section.title} | ${kotlinQuestionCount} | ${javaQuestionCount} | ${sectionCount} | ${kotlinRowCount} | ${javaRowCount} | ${kotlinRowCount + javaRowCount} | ${uncoveredKotlinRowCount} | ${uncoveredJavaRowCount} |`,
+        `| ${section.title} | ${kotlinQuestionCount} | ${javaQuestionCount} | ${sectionCount} |`,
+      );
+      expect(auditDocument).toContain(
+        `| ${section.title} | ${kotlinRowCount - uncoveredKotlinRowCount} / ${kotlinRowCount} | ${javaRowCount - uncoveredJavaRowCount} / ${javaRowCount} | ${uncoveredKotlinRowCount} / ${uncoveredJavaRowCount} |`,
       );
       return total + sectionCount;
     }, 0);

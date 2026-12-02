@@ -9,16 +9,30 @@ same-language snippet, correct answer, answer explanation, or memory tip.
 Distractor options and opposite-language source snippets do not count as
 mapping evidence.
 
-## Question mapping coverage
+## Question counts by topic
 
-| Syntax topic | Kotlin questions | Java questions | Drill questions | Kotlin syntax rows available | Java syntax rows available | Total syntax rows | Uncovered Kotlin rows | Uncovered Java rows |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Core data access | 10 | 8 | 18 | 8 | 8 | 16 | 0 | 0 |
-| Iteration | 8 | 8 | 16 | 4 | 4 | 8 | 0 | 0 |
-| Collections | 59 | 64 | 123 | 55 | 55 | 110 | 0 | 0 |
-| Everyday syntax | 13 | 14 | 27 | 10 | 10 | 20 | 0 | 0 |
-| Strings | 25 | 25 | 50 | 19 | 19 | 38 | 0 | 0 |
-| **Total** | **115** | **119** | **234** | **96** | **96** | **192** | **0** | **0** |
+| Syntax topic | Kotlin drill questions | Java drill questions | Total drill questions |
+| --- | ---: | ---: | ---: |
+| Core data access | 10 | 8 | 18 |
+| Iteration | 8 | 8 | 16 |
+| Collections | 59 | 64 | 123 |
+| Everyday syntax | 13 | 14 | 27 |
+| Strings | 25 | 25 | 50 |
+| **Total** | **115** | **119** | **234** |
+
+## Syntax row coverage by topic
+
+Row coverage is shown as **covered / available**. Uncovered counts are ordered
+as **Kotlin / Java**.
+
+| Syntax topic | Kotlin syntax rows (covered / available) | Java syntax rows (covered / available) | Uncovered syntax rows (Kotlin / Java) |
+| --- | ---: | ---: | ---: |
+| Core data access | 8 / 8 | 8 / 8 | 0 / 0 |
+| Iteration | 4 / 4 | 4 / 4 | 0 / 0 |
+| Collections | 55 / 55 | 55 / 55 | 0 / 0 |
+| Everyday syntax | 10 / 10 | 10 / 10 | 0 / 0 |
+| Strings | 19 / 19 | 19 / 19 | 0 / 0 |
+| **Total** | **96 / 96** | **96 / 96** | **0 / 0** |
 
 ## Questions by language
 

@@ -1,6 +1,7 @@
 import { buildSyntaxAnswerCard } from './syntax-quiz-answer-card';
 import { coreSyntaxQuestions } from './syntax-quiz-authored';
 import { additionalSyntaxQuestions } from './syntax-quiz-additional-authored';
+import { coverageSyntaxQuestions } from './syntax-quiz-coverage-authored';
 import { normalizeSyntaxAnswer } from './syntax-quiz-normalize';
 import { getSyntaxReturnType, syntaxReference, type SyntaxReferenceLanguage } from './syntax-reference';
 import type { MobileBankQuestion } from './mobile-interview-bank';
@@ -13,6 +14,7 @@ const syntaxSetTitle = 'Syntax Drill';
 export const authoredSyntaxQuestions: SyntaxQuestion[] = [
   ...coreSyntaxQuestions,
   ...additionalSyntaxQuestions,
+  ...coverageSyntaxQuestions,
 ];
 
 export const syntaxGroupMnemonics: Record<string, Record<SyntaxReferenceLanguage, string>> = {
@@ -117,8 +119,8 @@ function getReferenceRowMarkers(row: { useCase: string; syntax: string; example:
     ...(syntax.includes(' : ') ? [':', 'colon'] : []),
     ...(/\bin\b/.test(syntax) ? ['in'] : []),
   ];
-  const bracketMarkers = /\[[^\]]+\]/.test(`${syntax}\n${row.example}`) ? ['[]'] : [];
   const assignmentMarkers = `${syntax}\n${row.example}`.includes(']=') ? [']='] : [];
+  const bracketMarkers = !assignmentMarkers.length && /\[[^\]]+\]/.test(`${syntax}\n${row.example}`) ? ['[]'] : [];
   const syntaxMarkers = [...new Set([
     ...qualifiedCalls,
     ...methodMarkers,

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import type { MobileBankQuestion } from './mobile-interview-bank';
 import { buildSyntaxAnswerCard } from './syntax-quiz-answer-card';
 import { getAndroidSyntaxSampleBank } from './android-syntax-samples';
+import { coverageSyntaxQuestions } from './syntax-quiz-coverage-authored';
 import {
   buildSyntaxQuizRound,
   filterSyntaxQuizQuestions,
@@ -62,7 +63,7 @@ function mobileQuestion(
 
 describe('Syntax Drill question infrastructure', () => {
   it('validates authored questions for every Syntax reference concept and row', () => {
-    expect(authoredSyntaxQuestions).toHaveLength(178);
+    expect(authoredSyntaxQuestions).toHaveLength(234);
     expect(validateSyntaxQuestionBank(authoredSyntaxQuestions, allSyntaxConceptIds)).toEqual([]);
     expect(new Set(authoredSyntaxQuestions.map((question) => question.conceptId))).toEqual(new Set(allSyntaxConceptIds));
     const uncoveredRows: string[] = [];
@@ -75,7 +76,7 @@ describe('Syntax Drill question infrastructure', () => {
         });
       });
     }));
-    expect(uncoveredRows).toHaveLength(56);
+    expect(uncoveredRows).toEqual([]);
     expect(authoredSyntaxQuestions.reduce<Record<string, number>>((counts, question) => {
       counts[question.type] = (counts[question.type] ?? 0) + 1;
       return counts;
@@ -139,11 +140,10 @@ describe('Syntax Drill question infrastructure', () => {
     expect(getSyntaxQuestionsForReferenceRow('collections', 'transform-collections', 'java', 2)
       .some((question) => question.id === 'syntax:collections:transform-collections:java:04')).toBe(true);
     const auditDocument = readFileSync(new URL('../../Files/SYNTAX_DRILL_MAPPING_AUDIT.md', import.meta.url), 'utf8');
-    expect(auditDocument).toContain('| **Total** | **178** | **178 questions mapped** | **56 rows** |');
+    expect(auditDocument).toContain('| **Total** | **234** | **234 questions mapped** | **0 rows** |');
     expect(auditDocument).toContain('Unmapped Kotlin/Java syntax questions: **0**');
-    uncoveredRows.forEach((rowKey) => {
-      expect(auditDocument).toContain(`| \`${rowKey}\` |`);
-    });
+    expect(auditDocument).toContain('Kotlin/Java syntax reference rows without a Q&A-supported drill question: **0**');
+    expect(auditDocument).toContain('Every Kotlin and Java syntax reference row has at least one Q&A-backed Syntax Drill question.');
     expect(auditDocument).not.toContain('android-syntax:');
     const documentedQuestionCount = syntaxReference.reduce((total, section) => {
       const sectionCount = authoredSyntaxQuestions.filter((question) => question.topicId === section.id).length;
@@ -162,7 +162,7 @@ describe('Syntax Drill question infrastructure', () => {
       ...getAndroidSyntaxSampleBank().map(({ syntaxPractice }) => syntaxPractice?.importance),
     ];
     const counts = [1, 2, 3].map((level) => allImportance.filter((importance) => importance === level).length);
-    expect(allImportance).toHaveLength(190);
+    expect(allImportance).toHaveLength(246);
     expect(allImportance.every((importance) => importance === 1 || importance === 2 || importance === 3)).toBe(true);
     expect(counts[0] / allImportance.length).toBeGreaterThanOrEqual(0.1);
     expect(counts[0] / allImportance.length).toBeLessThanOrEqual(0.35);
@@ -170,8 +170,8 @@ describe('Syntax Drill question infrastructure', () => {
     expect(counts[1] / allImportance.length).toBeLessThanOrEqual(0.65);
     expect(counts[2] / allImportance.length).toBeGreaterThanOrEqual(0.15);
     expect(counts[2] / allImportance.length).toBeLessThanOrEqual(0.4);
-    expect(authoredSyntaxQuestions.filter(({ importance }) => importance === 2)).toHaveLength(88);
-    expect(counts).toEqual([48, 94, 48]);
+    expect(authoredSyntaxQuestions.filter(({ importance }) => importance === 2)).toHaveLength(144);
+    expect(counts).toEqual([48, 150, 48]);
     expect(getAndroidSyntaxSampleBank().every((question) => (
       question.syntaxPractice?.conceptId === `android:${question.id.replace('android-syntax:', '')}`
       && question.syntaxPractice?.topicId === 'android'
@@ -201,20 +201,25 @@ describe('Syntax Drill question infrastructure', () => {
         const hasTwin = question.options.some((option) => option.role === 'otherLanguageTwin');
         const hasSemanticTrap = question.options.some((option) => option.role === 'semanticTrap');
         const kotlinRows = question.referenceRows.filter((row) => row.language === 'kotlin');
-        const javaRows = question.referenceRows.filter((row) => row.language === 'java');
+        const concept = syntaxReference
+          .find((section) => section.id === question.topicId)?.concepts
+          .find((candidate) => candidate.id === question.conceptId);
         const identicalRows = kotlinRows.length > 0 && kotlinRows.every((row) => (
-          javaRows.find((candidate) => candidate.rowIndex === row.rowIndex)
-            && syntaxReference
-              .find((section) => section.id === question.topicId)?.concepts
-              .find((concept) => concept.id === question.conceptId)
-              ?.rows.kotlin[row.rowIndex].syntax
-            === syntaxReference
-              .find((section) => section.id === question.topicId)?.concepts
-              .find((concept) => concept.id === question.conceptId)
-              ?.rows.java[row.rowIndex].syntax
+          concept?.rows.kotlin[row.rowIndex].syntax === concept?.rows.java[row.rowIndex].syntax
         ));
         expect(identicalRows ? hasSemanticTrap : hasTwin, question.id).toBe(true);
       });
+  });
+
+  it('keeps coverage answer cards scoped to the question language', () => {
+    coverageSyntaxQuestions.forEach((question) => {
+      expect(question.referenceRows).toEqual([
+        { language: question.asked, rowIndex: question.referenceRows[0].rowIndex },
+      ]);
+      expect(buildSyntaxAnswerCard(question).referenceRows.map((row) => row.language)).toEqual([
+        question.asked,
+      ]);
+    });
   });
 
   it('builds every answer-card language side from the matching reference row', () => {

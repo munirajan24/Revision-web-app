@@ -54,7 +54,7 @@ export const syntaxReference: SyntaxReferenceSection[] = [
           ],
           java: [
             { useCase: 'String character', syntax: 'value.charAt(index)', example: 'input.charAt(0)' },
-            { useCase: 'Array or List item', syntax: 'items[index]', example: 'numbers[0]' },
+            { useCase: 'Array item', syntax: 'items[index]', example: 'numbers[0]' },
           ],
         },
       },

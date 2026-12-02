@@ -144,7 +144,9 @@ describe('Syntax Drill question infrastructure', () => {
     expect(getSyntaxQuestionsForReferenceRow('collections', 'transform-collections', 'java', 2)
       .some((question) => question.id === 'syntax:collections:transform-collections:java:04')).toBe(true);
     const auditDocument = readFileSync(new URL('../../Files/SYNTAX_DRILL_MAPPING_AUDIT.md', import.meta.url), 'utf8');
-    expect(auditDocument).toContain('| **Total** | **234** | **234 questions mapped** | **0 rows** |');
+    expect(auditDocument).toContain(
+      '| **Total** | **115** | **119** | **234** | **234 questions mapped** | **0 rows** |',
+    );
     expect(auditDocument).toContain('Unmapped Kotlin/Java syntax questions: **0**');
     expect(auditDocument).toContain('Kotlin/Java syntax reference rows without a Q&A-supported drill question: **0**');
     expect(auditDocument).toContain('Every Kotlin and Java syntax reference row has at least one Q&A-backed Syntax Drill question.');
@@ -153,9 +155,15 @@ describe('Syntax Drill question infrastructure', () => {
     expect(auditDocument).not.toContain('android-syntax:');
     const documentedQuestionCount = syntaxReference.reduce((total, section) => {
       const sectionCount = authoredSyntaxQuestions.filter((question) => question.topicId === section.id).length;
+      const kotlinQuestionCount = authoredSyntaxQuestions.filter((question) => (
+        question.topicId === section.id && question.asked === 'kotlin'
+      )).length;
+      const javaQuestionCount = authoredSyntaxQuestions.filter((question) => (
+        question.topicId === section.id && question.asked === 'java'
+      )).length;
       const missingRowCount = uncoveredRows.filter((rowKey) => rowKey.startsWith(`${section.id}/`)).length;
       expect(auditDocument).toContain(
-        `| ${section.title} | ${sectionCount} | ${sectionCount} mapped | ${missingRowCount} |`,
+        `| ${section.title} | ${kotlinQuestionCount} | ${javaQuestionCount} | ${sectionCount} | ${sectionCount} mapped | ${missingRowCount} |`,
       );
       return total + sectionCount;
     }, 0);

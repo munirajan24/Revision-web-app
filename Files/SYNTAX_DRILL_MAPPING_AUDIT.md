@@ -11,14 +11,14 @@ mapping evidence.
 
 ## Question mapping coverage
 
-| Syntax topic | Drill questions | Questions mapped | Reference rows needing questions |
-| --- | ---: | ---: | ---: |
-| Core data access | 18 | 18 mapped | 0 |
-| Iteration | 16 | 16 mapped | 0 |
-| Collections | 123 | 123 mapped | 0 |
-| Everyday syntax | 27 | 27 mapped | 0 |
-| Strings | 50 | 50 mapped | 0 |
-| **Total** | **234** | **234 questions mapped** | **0 rows** |
+| Syntax topic | Kotlin questions | Java questions | Drill questions | Questions mapped | Reference rows needing questions |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Core data access | 10 | 8 | 18 | 18 mapped | 0 |
+| Iteration | 8 | 8 | 16 | 16 mapped | 0 |
+| Collections | 59 | 64 | 123 | 123 mapped | 0 |
+| Everyday syntax | 13 | 14 | 27 | 27 mapped | 0 |
+| Strings | 25 | 25 | 50 | 50 mapped | 0 |
+| **Total** | **115** | **119** | **234** | **234 questions mapped** | **0 rows** |
 
 ## Questions by language
 

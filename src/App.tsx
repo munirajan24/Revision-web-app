@@ -18,6 +18,7 @@ import { loadInterviewStore, saveInterviewStore, type InterviewStore } from './e
 import { getJobApplicationProgress, getLocalDateKey, loadJobApplicationStore, saveJobApplicationStore, type JobApplicationStore } from './engine/job-applications';
 import { formatAppDate, formatAppDateTime } from './utils/date-format';
 import { checkGoogleDriveBackup, loadGoogleIdentityServices, restoreGoogleDriveBackup, saveGoogleDriveBackup, signInToGoogleDrive, type GoogleDriveAccount, type GoogleDriveBackupDetails } from './engine/google-drive-backup';
+import { AUTO_BACKUP_INTERVALS, isAutoBackupDue, isAutoBackupInitialized, loadAutoBackupPreferences, markAutoBackupInitialized, recordAutoBackupSuccess, saveAutoBackupPreferences, type AutoBackupIntervalMinutes, type AutoBackupPreferences } from './engine/auto-backup-sync';
 import { useAppDialog } from './components/AppDialogProvider';
 
 const CompleteRevision = lazy(() => import('./components/CompleteRevision'));
@@ -55,7 +56,17 @@ interface AndroidBridgeResponse {
   email?: string;
   displayName?: string;
   photoUrl?: string;
+  autoSyncLastSuccessAt?: string;
+  autoSyncLastError?: string;
   error?: string;
+}
+
+type AndroidBackupAction = 'save' | 'restore' | 'checkBackup' | 'exportFile' | 'importFile' | 'configureAutoSync' | 'updateAutoSyncSnapshot' | 'getAutoSyncStatus';
+
+interface AndroidAutoBackupOptions {
+  enabled?: boolean;
+  intervalMinutes?: AutoBackupIntervalMinutes;
+  accountEmail?: string;
 }
 
 interface AndroidGoogleProfile {
@@ -99,10 +110,16 @@ function requestAndroidBridge(
 }
 
 function requestAndroidBackup(
-  action: 'save' | 'restore' | 'checkBackup' | 'exportFile' | 'importFile',
+  action: AndroidBackupAction,
   backup?: string,
+  options: AndroidAutoBackupOptions = {},
 ): Promise<AndroidBridgeResponse> {
-  return requestAndroidBridge(window.AndroidBackup, action, backup === undefined ? {} : { backup });
+  return requestAndroidBridge(window.AndroidBackup, action, {
+    ...(backup === undefined ? {} : { backup }),
+    ...(options.enabled === undefined ? {} : { enabled: String(options.enabled) }),
+    ...(options.intervalMinutes === undefined ? {} : { intervalMinutes: String(options.intervalMinutes) }),
+    ...(options.accountEmail === undefined ? {} : { accountEmail: options.accountEmail }),
+  });
 }
 
 function requestAndroidGoogleSignIn(
@@ -401,8 +418,16 @@ export default function App() {
   const [language, setLanguage] = useState<AppLanguage>(initial.language);
   const [progress, setProgress] = useState<Record<number, ProgressEntry>>(initial.progress);
   const [drafts, setDrafts] = useState<Record<number, string>>(initial.drafts);
-  const [pendingProgressImport, setPendingProgressImport] = useState<{ fileName: string; backup: ParsedAppBackup } | null>(null);
+  const [pendingProgressImport, setPendingProgressImport] = useState<{
+    fileName: string;
+    backup: ParsedAppBackup;
+    source?: 'google-drive';
+    accountEmail?: string;
+  } | null>(null);
   const [progressImportStatus, setProgressImportStatus] = useState('');
+  const [autoBackupPreferences, setAutoBackupPreferences] = useState<AutoBackupPreferences>(() => loadAutoBackupPreferences(localStorage));
+  const [autoBackupError, setAutoBackupError] = useState('');
+  const [androidAutoBackupStatus, setAndroidAutoBackupStatus] = useState<{ lastSuccessAt: string | null; error: string | null } | null>(null);
   const [googleAccount, setGoogleAccount] = useState<GoogleDriveAccount | null>(null);
   const [rememberedGoogleEmail, setRememberedGoogleEmail] = useState(() => localStorage.getItem(GOOGLE_ACCOUNT_EMAIL_KEY) ?? '');
   const [googleIdentityReady, setGoogleIdentityReady] = useState(false);
@@ -445,6 +470,10 @@ export default function App() {
   const editorGutterRef = useRef<HTMLDivElement | null>(null);
   const androidRestoreCheckAccountRef = useRef<string | null>(null);
   const androidHasProgressRef = useRef(false);
+  const autoBackupInProgressRef = useRef(false);
+  const androidSnapshotInProgressRef = useRef(false);
+  const googleBackupBusyRef = useRef(googleBackupBusy);
+  googleBackupBusyRef.current = googleBackupBusy;
   const hasAndroidBackupBridge = typeof window !== 'undefined' && Boolean(window.AndroidBackup?.postMessage);
   const hasAndroidGoogleBridge = typeof window !== 'undefined' && Boolean(window.AndroidGoogleSignIn?.postMessage);
   const isAndroidNativeApp = hasAndroidBackupBridge && hasAndroidGoogleBridge;
@@ -627,6 +656,10 @@ export default function App() {
     document.body.dataset.language = language;
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ progress, drafts, theme, language, selectedProblemId, mode }));
   }, [progress, drafts, theme, language, selectedProblemId, mode]);
+
+  useEffect(() => {
+    saveAutoBackupPreferences(localStorage, autoBackupPreferences);
+  }, [autoBackupPreferences]);
 
   useEffect(() => {
     saveInterviewStore(localStorage, interviewStore);
@@ -932,6 +965,8 @@ export default function App() {
     jobApplications: jobApplicationStore,
     mobileInterview: loadMobileInterviewBackup(localStorage),
   }, exportedAt.toISOString());
+  const createCurrentBackupRef = useRef(createCurrentBackup);
+  createCurrentBackupRef.current = createCurrentBackup;
 
   const hasMeaningfulLocalProgress = hasMeaningfulAppProgress(createCurrentBackup());
   androidHasProgressRef.current = hasMeaningfulLocalProgress;
@@ -1094,7 +1129,12 @@ export default function App() {
     setGoogleBackupStatus('');
     try {
       if (window.AndroidBackup?.postMessage) {
+        if (!androidGoogleProfile?.email) {
+          throw new Error('Sign in to Google on Android before enabling automatic backups.');
+        }
         const result = await requestAndroidBackup('save', JSON.stringify(createCurrentBackup(), null, 2));
+        setAutoBackupPreferences((current) => markAutoBackupInitialized(current, androidGoogleProfile.email));
+        setAutoBackupError('');
         setGoogleBackupStatus(`Backup saved to Google Drive as ${result.fileName ?? 'RevisionAppBackup.json'}.`);
         return;
       }
@@ -1104,6 +1144,8 @@ export default function App() {
         : await signInToGoogleDrive(googleClientId, '');
       setGoogleAccount(account);
       await saveGoogleDriveBackup(account.accessToken, JSON.stringify(createCurrentBackup(), null, 2));
+      setAutoBackupPreferences((current) => markAutoBackupInitialized(current, account.email));
+      setAutoBackupError('');
       setGoogleBackupStatus(`Backup saved to Google Drive for ${account.email}.`);
       await refreshGoogleDriveBackupStatus(account.accessToken);
     } catch (error) {
@@ -1124,7 +1166,12 @@ export default function App() {
         if (!backup) {
           throw new Error('The Google Drive backup is invalid or unsupported. No data was changed.');
         }
-        setPendingProgressImport({ fileName: result.fileName ?? 'RevisionAppBackup.json', backup });
+        setPendingProgressImport({
+          fileName: result.fileName ?? 'RevisionAppBackup.json',
+          backup,
+          source: 'google-drive',
+          ...(androidGoogleProfile?.email ? { accountEmail: androidGoogleProfile.email } : {}),
+        });
         setGoogleBackupStatus('Backup loaded from Google Drive. Choose Merge / Add or Replace to continue.');
         return;
       }
@@ -1138,7 +1185,7 @@ export default function App() {
       if (!backup) {
         throw new Error('The Google Drive backup is invalid or unsupported. No data was changed.');
       }
-      setPendingProgressImport({ fileName: remoteBackup.fileName, backup });
+      setPendingProgressImport({ fileName: remoteBackup.fileName, backup, source: 'google-drive', accountEmail: account.email });
       setGoogleBackupStatus(`Backup loaded for ${account.email}. Choose Merge / Add or Replace to continue.`);
       await refreshGoogleDriveBackupStatus(account.accessToken);
     } catch (error) {
@@ -1194,7 +1241,7 @@ export default function App() {
 
   const applyProgressImport = (replace: boolean) => {
     if (!pendingProgressImport) return;
-    const { backup } = pendingProgressImport;
+    const { backup, source, accountEmail } = pendingProgressImport;
 
     if (replace) {
       if (backup.coding) {
@@ -1230,8 +1277,174 @@ export default function App() {
       setProgressImportStatus(`Merged backup sections: ${backup.sections.map((section) => backupSectionLabels[section]).join(', ')}. Current preferences and schedule were kept.`);
     }
 
+    if (source === 'google-drive' && accountEmail) {
+      setAutoBackupPreferences((current) => markAutoBackupInitialized(current, accountEmail));
+      setAutoBackupError('');
+    }
     setPendingProgressImport(null);
   };
+
+  const activeBackupAccountEmail = hasAndroidBackupBridge
+    ? androidGoogleProfile?.email ?? null
+    : googleAccount?.email ?? null;
+  const autoBackupReadyForAccount = isAutoBackupInitialized(autoBackupPreferences, activeBackupAccountEmail);
+
+  useEffect(() => {
+    if (hasAndroidBackupBridge) return;
+
+    const account = googleAccount;
+    if (!account || !autoBackupPreferences.enabled ||
+      !isAutoBackupInitialized(autoBackupPreferences, account.email)) return;
+
+    let active = true;
+    let nextRetryAt = 0;
+    const syncIfDue = async () => {
+      if (!active || !navigator.onLine ||
+        googleBackupBusyRef.current || autoBackupInProgressRef.current || Date.now() < nextRetryAt) return;
+
+      const currentPreferences = loadAutoBackupPreferences(localStorage);
+      if (!isAutoBackupDue(currentPreferences, account.email)) return;
+      if (account.expiresAt <= Date.now() + 60_000) {
+        setAutoBackupError('Automatic backup needs a fresh Google Drive connection. Reconnect in Settings to resume.');
+        return;
+      }
+
+      autoBackupInProgressRef.current = true;
+      try {
+        await saveGoogleDriveBackup(account.accessToken, JSON.stringify(createCurrentBackupRef.current(), null, 2));
+        const successfulAt = new Date().toISOString();
+        setAutoBackupPreferences((current) => recordAutoBackupSuccess(current, account.email, successfulAt));
+        setAutoBackupError('');
+      } catch (error) {
+        nextRetryAt = Date.now() + 60_000;
+        const message = error instanceof Error ? error.message : 'Automatic Google Drive backup failed.';
+        setAutoBackupError(
+          message.includes('HTTP 401') || message.toLowerCase().includes('invalid credentials')
+            ? 'Automatic backup needs a fresh Google Drive connection. Reconnect in Settings to resume.'
+            : message,
+        );
+      } finally {
+        autoBackupInProgressRef.current = false;
+      }
+    };
+
+    const intervalId = window.setInterval(() => void syncIfDue(), 60_000);
+    const handleResume = () => void syncIfDue();
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('focus', handleResume);
+    window.addEventListener('online', handleResume);
+    void syncIfDue();
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('focus', handleResume);
+      window.removeEventListener('online', handleResume);
+    };
+  }, [
+    hasAndroidBackupBridge,
+    autoBackupPreferences.enabled,
+    autoBackupPreferences.intervalMinutes,
+    autoBackupPreferences.initializedAccountEmail,
+    autoBackupPreferences.lastSuccessfulAt,
+    googleAccount?.email,
+    googleAccount?.accessToken,
+    googleAccount?.expiresAt,
+  ]);
+
+  useEffect(() => {
+    if (!hasAndroidBackupBridge || !androidGoogleProfileReady) return;
+
+    const accountEmail = androidGoogleProfile?.email ?? '';
+    const enabled = Boolean(
+      autoBackupPreferences.enabled &&
+      accountEmail &&
+      isAutoBackupInitialized(autoBackupPreferences, accountEmail),
+    );
+    let serializedBackup: string | undefined;
+    if (enabled) {
+      try {
+        serializedBackup = JSON.stringify(createCurrentBackupRef.current(), null, 2);
+      } catch (error) {
+        setAutoBackupError(error instanceof Error ? error.message : 'Could not create the Android backup snapshot.');
+        return;
+      }
+    }
+    const configure = () => requestAndroidBackup(
+      'configureAutoSync',
+      serializedBackup,
+      {
+        enabled,
+        intervalMinutes: autoBackupPreferences.intervalMinutes,
+        accountEmail,
+      },
+    );
+    void configure().then(() => setAutoBackupError('')).catch((error: unknown) => {
+      setAutoBackupError(error instanceof Error ? error.message : 'Could not configure Android automatic backups.');
+    });
+
+    if (!enabled) return;
+    const updateSnapshot = () => {
+      if (androidSnapshotInProgressRef.current) return;
+      let serializedBackup: string;
+      try {
+        serializedBackup = JSON.stringify(createCurrentBackupRef.current(), null, 2);
+      } catch (error) {
+        setAutoBackupError(error instanceof Error ? error.message : 'Could not create the Android backup snapshot.');
+        return;
+      }
+      androidSnapshotInProgressRef.current = true;
+      void requestAndroidBackup('updateAutoSyncSnapshot', serializedBackup)
+        .catch((error: unknown) => {
+          setAutoBackupError(error instanceof Error ? error.message : 'Could not update the Android backup snapshot.');
+        })
+        .finally(() => { androidSnapshotInProgressRef.current = false; });
+    };
+    const snapshotInterval = window.setInterval(updateSnapshot, 60_000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') updateSnapshot();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', updateSnapshot);
+    return () => {
+      window.clearInterval(snapshotInterval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', updateSnapshot);
+    };
+  }, [
+    hasAndroidBackupBridge,
+    androidGoogleProfileReady,
+    androidGoogleProfile?.email,
+    autoBackupPreferences.enabled,
+    autoBackupPreferences.intervalMinutes,
+    autoBackupPreferences.initializedAccountEmail,
+  ]);
+
+  useEffect(() => {
+    if (!hasAndroidBackupBridge || view !== 'settings') return;
+
+    let active = true;
+    const refreshStatus = async () => {
+      try {
+        const response = await requestAndroidBackup('getAutoSyncStatus');
+        if (active) {
+          setAndroidAutoBackupStatus({
+            lastSuccessAt: response.autoSyncLastSuccessAt ?? null,
+            error: response.autoSyncLastError ?? null,
+          });
+        }
+      } catch (error) {
+        if (active) setAutoBackupError(error instanceof Error ? error.message : 'Could not check Android automatic backup status.');
+      }
+    };
+    const intervalId = window.setInterval(() => void refreshStatus(), 30_000);
+    void refreshStatus();
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+    };
+  }, [hasAndroidBackupBridge, view]);
 
   return (
     <div className={`app-shell${view === 'mobile-interview' ? ' mobile-interview-app' : ''}${mobileNavOpen ? ' mobile-nav-open' : ''}`}>
@@ -2092,8 +2305,8 @@ export default function App() {
                 <div className="google-backup-panel">
                   <h4>{hasAndroidBackupBridge ? 'Google Drive backup · Android' : 'Google Drive backup · Cloud'}</h4>
                   <p>{hasAndroidBackupBridge
-                    ? 'Save or restore the same JSON backup used by the web app. Google authorization is requested natively when you choose an action; nothing syncs automatically.'
-                    : 'Save or restore the same Google Drive backup used by Android. Nothing syncs automatically; choose when to upload or download.'}</p>
+                    ? 'Save or restore the same JSON backup used by the web app. Automatic background uploads are controlled below.'
+                    : 'Save or restore the same Google Drive backup used by Android. Automatic uploads are controlled below.'}</p>
                   {hasAndroidBackupBridge ? (
                     <>
                       {hasAndroidGoogleBridge && (
@@ -2240,6 +2453,78 @@ export default function App() {
                     </>
                   )}
                 </div>
+                <section className="auto-backup-settings" aria-labelledby="auto-backup-title">
+                  <div>
+                    <h4 id="auto-backup-title">Automatic backup</h4>
+                    <p>{hasAndroidBackupBridge
+                      ? 'Android runs periodic uploads in the background when network and battery conditions allow.'
+                      : 'Your browser uploads while this app is open. Browsers may pause background tabs; uploads resume when you return.'}</p>
+                  </div>
+                  <label className="auto-backup-toggle">
+                    <input
+                      type="checkbox"
+                      checked={autoBackupPreferences.enabled}
+                      onChange={(event) => {
+                        const enabled = event.currentTarget.checked;
+                        setAutoBackupPreferences((current) => ({ ...current, enabled }));
+                        setAutoBackupError('');
+                      }}
+                    />
+                    <span>{autoBackupPreferences.enabled ? 'Automatic backup on' : 'Automatic backup off'}</span>
+                  </label>
+                  <label className="auto-backup-frequency">
+                    <span>Backup frequency</span>
+                    <select
+                      value={autoBackupPreferences.intervalMinutes}
+                      disabled={!autoBackupPreferences.enabled}
+                      onChange={(event) => {
+                        const interval = AUTO_BACKUP_INTERVALS.find((value) => String(value) === event.currentTarget.value);
+                        if (interval) setAutoBackupPreferences((current) => ({ ...current, intervalMinutes: interval }));
+                      }}
+                    >
+                      {AUTO_BACKUP_INTERVALS.map((interval) => (
+                        <option key={interval} value={interval}>Every {interval} minutes</option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="auto-backup-prerequisite" role="status">
+                    {!autoBackupPreferences.enabled
+                      ? 'Automatic uploads are paused. Your existing Drive backup is unchanged.'
+                      : !activeBackupAccountEmail
+                      ? 'Sign in to Google Drive and complete one backup or restore to enable automatic uploads.'
+                      : !autoBackupReadyForAccount
+                        ? `Complete one backup or restore for ${activeBackupAccountEmail} on this device to start automatic uploads.`
+                        : 'Automatic uploads are enabled for this Google account.'}
+                  </p>
+                  {!hasAndroidBackupBridge && googleAccount && autoBackupError.includes('fresh Google Drive connection') && (
+                    <button className="secondary-button" type="button" disabled={googleBackupBusy} onClick={() => {
+                      setGoogleBackupBusy(true);
+                      void getValidGoogleDriveAccount()
+                          .then((account) => refreshGoogleDriveBackupStatus(account.accessToken))
+                          .then(() => setAutoBackupError(''))
+                          .catch((error: unknown) => setAutoBackupError(error instanceof Error ? error.message : 'Could not reconnect to Google Drive.'))
+                          .finally(() => setGoogleBackupBusy(false));
+                    }}>
+                      {googleBackupBusy ? 'Reconnecting…' : 'Reconnect Google Drive'}
+                    </button>
+                  )}
+                  {(hasAndroidBackupBridge
+                    ? androidAutoBackupStatus?.lastSuccessAt ?? autoBackupPreferences.lastSuccessfulAt
+                    : autoBackupPreferences.lastSuccessfulAt) && (
+                    <p className="auto-backup-last-success">
+                      Last successful Drive backup or restore: {new Date(
+                          (hasAndroidBackupBridge
+                            ? androidAutoBackupStatus?.lastSuccessAt ?? autoBackupPreferences.lastSuccessfulAt
+                            : autoBackupPreferences.lastSuccessfulAt) ?? '',
+                      ).toLocaleString()}
+                    </p>
+                  )}
+                  {(autoBackupError || (hasAndroidBackupBridge ? androidAutoBackupStatus?.error : null)) && (
+                    <p className="google-backup-error" role="alert">
+                      {autoBackupError || androidAutoBackupStatus?.error}
+                    </p>
+                  )}
+                </section>
                 <button className="danger-button" type="button" onClick={async () => {
                   if (await confirmDialog('This will clear all saved progress for this application.', {
                     title: 'Reset all progress?',

@@ -1291,6 +1291,16 @@ textarea, input, select { background: var(--input); color: var(--text); border: 
 .local-backup-panel h4, .local-backup-panel p, .google-backup-panel h4, .google-backup-panel p { margin: 0; }
 .local-backup-panel h4, .google-backup-panel h4 { font-size: 0.9rem; }
 .local-backup-panel > p:not(.progress-import-status), .google-backup-panel > p:not(.progress-import-status) { color: var(--muted); font-size: 0.78rem; line-height: 1.45; }
+.auto-backup-settings { display: grid; gap: 10px; width: 100%; padding: 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+.auto-backup-settings h4, .auto-backup-settings p { margin: 0; }
+.auto-backup-settings h4 { font-size: 0.9rem; }
+.auto-backup-settings > div > p, .auto-backup-prerequisite, .auto-backup-last-success { color: var(--muted); font-size: 0.78rem; line-height: 1.45; }
+.auto-backup-toggle { display: flex; align-items: center; gap: 9px; font-size: 0.82rem; font-weight: 650; }
+.auto-backup-toggle input { width: 18px; height: 18px; accent-color: var(--primary); }
+.auto-backup-frequency { display: grid; gap: 6px; max-width: 260px; color: var(--muted); font-size: 0.78rem; }
+.auto-backup-frequency select { width: 100%; min-height: 38px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); color: var(--text); }
+.auto-backup-frequency select:disabled { opacity: 0.6; }
+.auto-backup-prerequisite, .auto-backup-last-success { overflow-wrap: anywhere; }
 .android-google-account { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); }
 .android-google-account h5 { margin: 0; font-size: 0.8rem; }
 .android-google-profile { display: flex; align-items: center; gap: 10px; min-width: 0; }
